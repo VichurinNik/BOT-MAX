@@ -1,0 +1,19 @@
+# Local MAX polling, direct conversations only.
+services:
+  sausage-api:
+    environment:
+      Bot__ChatId: ""
+      BusinessZone: ${BUSINESS_ZONE:-Europe/Samara}
+  sausage-maxbot:
+    environment:
+      MAX_ALLOWED_CHAT_ID: ""
+      BUSINESS_TIMEZONE: ${BUSINESS_ZONE:-Europe/Samara}
+      BOT_MODE: polling
+      OUTBOX_ENABLED: "true"
+      MOCK_CAPTURE: "false"
+      PIN_ANNOUNCEMENTS: "false"
+      MAX_CA_FILE: /run/secrets/max-ca.pem
+    secrets: [max-ca.pem]
+secrets:
+  max-ca.pem:
+    file: "${SHOP_HOME}/max-ca.pem"

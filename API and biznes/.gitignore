@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+.env
+*.user
+*.pfx
+*.key
+TestResults/
+*.http.user
+*.local.json
+*.dump
+.env.*
+!.env.example
+*.pem
+secrets.json
+http-client.env.json

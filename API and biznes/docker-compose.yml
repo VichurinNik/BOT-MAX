@@ -1,0 +1,66 @@
+x-backend: &backend
+  build: .
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+
+services:
+  sausage-postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: sausage
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shop -d sausage"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+  sausage-migrate:
+    <<: *backend
+    command: ["--prepare-db"]
+    networks: [database]
+    depends_on:
+      sausage-postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Shop: "Host=sausage-postgres;Database=sausage;Username=shop"
+      DatabasePassword: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      CatalogFile: /app/catalog/syzran.json
+      RecipeFile: /app/catalog/recipes.json
+      RuntimePassword: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+      Owner__Password: ${OWNER_PASSWORD:-}
+      EphemeralKeys: "true"
+      HOME: /tmp
+  sausage-api:
+    <<: *backend
+    environment:
+      ConnectionStrings__Shop: "Host=sausage-postgres;Database=sausage;Username=shop_api"
+      DatabasePassword: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+      Bot__Key: ${BOT_KEY:-}
+      Bot__ChatId: ${BOT_CHAT_ID:-}
+      BusinessZone: ${BUSINESS_ZONE:-Europe/Moscow}
+      EphemeralKeys: "true"
+      HOME: /tmp
+    ports:
+      - "127.0.0.1:${API_PORT:-5187}:8080"
+    depends_on:
+      sausage-migrate:
+        condition: service_completed_successfully
+    networks: [database, clients]
+    healthcheck:
+      test: ["CMD", "dotnet", "API and biznes.dll", "--probe"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+networks:
+  database:
+    internal: true
+  clients: {}
+volumes:
+  pgdata: {}

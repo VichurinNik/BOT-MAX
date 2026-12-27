@@ -1,0 +1,152 @@
+x-service: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  sausage-postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    networks: [db]
+    environment:
+      POSTGRES_DB: sausage
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+    secrets: [postgres]
+    volumes: [securedata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "shop", "-d", "sausage"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  sausage-migrate:
+    <<: *locked
+    build: .
+    networks: [db]
+    command: ["--prepare-db"]
+    depends_on:
+      sausage-postgres: {condition: service_healthy}
+    environment:
+      SecureMode: "true"
+      AdminJob: "true"
+      CatalogFile: /app/catalog/syzran.json
+      RecipeFile: /app/catalog/recipes.json
+      EphemeralKeys: "true"
+      HOME: /tmp
+      ConnectionStrings__Shop: "Host=sausage-postgres;Database=sausage;Username=shop"
+    secrets: [postgres, runtime, backup, owner]
+  sausage-api:
+    <<: *locked
+    build: .
+    restart: unless-stopped
+    networks: [db, client]
+    depends_on:
+      sausage-migrate: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:${SHOP_PORT:-9443}:8443"]
+    environment:
+      SecureMode: "true"
+      HOME: /tmp
+      ConnectionStrings__Shop: "Host=sausage-postgres;Database=sausage;Username=shop_api"
+      Bot__ChatId: "${MAX_GROUP_ID:-}"
+      Bot__NotifyProduction: ${NOTIFY_PRODUCTION:-false}
+      Bot__NotifyDelivered: ${NOTIFY_DELIVERED:-false}
+      BusinessZone: ${BUSINESS_ZONE:-Europe/Moscow}
+    volumes: [keyring:/keys]
+    secrets: [runtime,bot,totp,protection.pfx,protection-pass,tls.crt,tls.key]
+    healthcheck:
+      test: ["CMD", "dotnet", "API and biznes.dll", "--probe"]
+      interval: 8s
+      timeout: 6s
+      retries: 8
+  sausage-maxbot:
+    <<: *locked
+    build: ../SausageShop.MaxBot
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 80
+    stop_grace_period: 40s
+    volumes: [botstate:/state]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl, urllib.request; urllib.request.urlopen('https://127.0.0.1:8443/health/ready',context=ssl.create_default_context(cafile='/run/secrets/tls.crt'),timeout=5).close()"]
+      interval: 6s
+      timeout: 7s
+      retries: 10
+    restart: unless-stopped
+    depends_on:
+      sausage-api: {condition: service_healthy}
+    networks: [client, monitor]
+    ports: ["127.0.0.1:${WEBHOOK_PORT:-8443}:8443"]
+    secrets: [webhook,bot,callback,max-token,tls.crt,tls.key]
+    environment:
+      MAX_ALLOWED_CHAT_ID: "${MAX_GROUP_ID:-}"
+      WEBHOOK_HOST: 0.0.0.0
+      TLS_CERT: /run/secrets/tls.crt
+      TLS_KEY: /run/secrets/tls.key
+      STATE_DIR: /state
+      BOT_MODE: ${BOT_MODE:-mock}
+      BUSINESS_TIMEZONE: ${BUSINESS_ZONE:-Europe/Moscow}
+      PIN_ANNOUNCEMENTS: ${PIN_ANNOUNCEMENTS:-false}
+      CONTACTS: ${SHOP_CONTACTS:-}
+      OUTBOX_ENABLED: ${OUTBOX_ENABLED:-false}
+      OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-3}
+      MOCK_CAPTURE: ${MOCK_CAPTURE:-false}
+  operations:
+    <<: *locked
+    build: ops
+    image: shop-ops-local
+    command: [monitor]
+    restart: unless-stopped
+    networks: [db, monitor]
+    depends_on:
+      sausage-maxbot: {condition: service_healthy}
+      sausage-api: {condition: service_healthy}
+    volumes:
+      - "${SHOP_HOME}/backups:/backups"
+      - "${SHOP_HOME}/alerts:/alerts"
+    secrets: [backup,recipient,tls.crt]
+    healthcheck:
+      test: ["CMD","sh","/opt/worker.sh","check"]
+      interval: 8s
+      timeout: 4s
+      retries: 5
+networks:
+  db: {internal: true}
+  client: {}
+  monitor: {internal: true}
+volumes:
+  securedata: {}
+  keyring: {}
+  botstate: {}
+secrets:
+  postgres:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/postgres"
+  runtime:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/runtime"
+  owner:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/owner"
+  backup:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/backup"
+  callback:
+    file: "${SHOP_HOME}/callback"
+  max-token:
+    file: "${SHOP_HOME}/max-token"
+  webhook:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/webhook"
+  bot:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/bot"
+  totp:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/totp"
+  protection.pfx:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/protection.pfx"
+  protection-pass:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/protection-pass"
+  tls.crt:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/tls.crt"
+  tls.key:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/tls.key"
+  recipient:
+    file: "${SHOP_HOME:?Set SHOP_HOME}/recipient"

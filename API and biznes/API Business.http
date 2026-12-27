@@ -1,0 +1,35 @@
+@host = http://127.0.0.1:5187
+@api = {{host}}/api/v1
+
+GET {{host}}/health/ready
+
+###
+# @name login
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{"userName":"owner","password":"{{$processEnv OWNER_PASSWORD}}"}
+
+###
+GET {{host}}/openapi/v1.json
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+###
+GET {{api}}/products?page=1&size=20
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+###
+POST {{api}}/products
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+
+{"name":"Краковская","pricePerKg":500,"estimatedUnitWeightGrams":250,"aliases":["краковской"]}
+
+###
+GET {{api}}/analytics/dashboard?period=month
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+###
+GET {{api}}/order-pools/current
+Authorization: Bearer {{login.response.body.$.accessToken}}
+

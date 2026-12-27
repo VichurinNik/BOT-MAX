@@ -1,0 +1,127 @@
+[
+  {
+    "name": "Ветчина",
+    "estimatedUnitWeightGrams": 600,
+    "pricePerKg": 640,
+    "pricePerPiece": null,
+    "aliases": [
+      "ветчины",
+      "ветчину"
+    ]
+  },
+  {
+    "name": "Рубленая",
+    "estimatedUnitWeightGrams": 600,
+    "pricePerKg": 640,
+    "pricePerPiece": null,
+    "aliases": [
+      "рубленой",
+      "рубленую",
+      "рубленая колбаса"
+    ]
+  },
+  {
+    "name": "Сервелат",
+    "estimatedUnitWeightGrams": 500,
+    "pricePerKg": 640,
+    "pricePerPiece": null,
+    "aliases": [
+      "сервелата"
+    ]
+  },
+  {
+    "name": "Краковская",
+    "estimatedUnitWeightGrams": 500,
+    "pricePerKg": 640,
+    "pricePerPiece": null,
+    "aliases": [
+      "краковской",
+      "краковскую"
+    ]
+  },
+  {
+    "name": "Дуэт",
+    "estimatedUnitWeightGrams": 500,
+    "pricePerKg": 670,
+    "pricePerPiece": null,
+    "aliases": [
+      "дуэта"
+    ]
+  },
+  {
+    "name": "Застольная",
+    "estimatedUnitWeightGrams": 500,
+    "pricePerKg": 640,
+    "pricePerPiece": null,
+    "aliases": [
+      "застольной",
+      "застольную"
+    ]
+  },
+  {
+    "name": "Москоаска",
+    "estimatedUnitWeightGrams": 500,
+    "pricePerKg": 640,
+    "pricePerPiece": null,
+    "aliases": [
+      "московская",
+      "московскую",
+      "московской"
+    ]
+  },
+  {
+    "name": "Карбонат",
+    "estimatedUnitWeightGrams": null,
+    "pricePerKg": 670,
+    "pricePerPiece": null,
+    "aliases": [
+      "карбоната",
+      "карбонад",
+      "карбонада"
+    ]
+  },
+  {
+    "name": "Паштет печен.",
+    "estimatedUnitWeightGrams": 300,
+    "pricePerKg": null,
+    "pricePerPiece": 140,
+    "aliases": [
+      "паштет",
+      "паштета",
+      "паштет печеночный",
+      "печеночный паштет"
+    ]
+  },
+  {
+    "name": "Колбаски для жарки",
+    "estimatedUnitWeightGrams": null,
+    "pricePerKg": 560,
+    "pricePerPiece": null,
+    "aliases": [
+      "колбасок для жарки"
+    ]
+  },
+  {
+    "name": "Котлеты домашние",
+    "estimatedUnitWeightGrams": null,
+    "pricePerKg": 530,
+    "pricePerPiece": null,
+    "aliases": [
+      "котлеты",
+      "котлет",
+      "домашние котлеты",
+      "домашних котлет"
+    ]
+  },
+  {
+    "name": "Грудинка на кости",
+    "estimatedUnitWeightGrams": null,
+    "pricePerKg": 560,
+    "pricePerPiece": null,
+    "aliases": [
+      "грудинки на кости",
+      "грудинка",
+      "грудинки"
+    ]
+  }
+]

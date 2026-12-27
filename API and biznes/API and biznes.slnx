@@ -1,0 +1,24 @@
+<Solution>
+  <Project Path="API and biznes.csproj" />
+  <Project Path="Application/Application.csproj" />
+  <Project Path="Contracts/Contracts.csproj" />
+  <Project Path="Domain/Domain.csproj" />
+  <Project Path="Infrastructure/Infrastructure.csproj" />
+  <Project Path="tests/tests.csproj" />
+  <Folder Name="/Документация/">
+    <File Path="README.md" />
+    <File Path="docs/API.md" />
+    <File Path="docs/SECURITY.md" />
+    <File Path="docs/SECURE_START.md" />
+    <File Path="compose.secure.yaml" />
+    <File Path="docs/BUSINESS_RULES.md" />
+    <File Path="docs/DATABASE.md" />
+    <File Path="docs/MAX_BOT_INTEGRATION.md" />
+    <File Path="docs/PROGRESS.md" />
+    <File Path="docs/TESTING.md" />
+  </Folder>
+  <Folder Name="/Каталог/">
+    <File Path="catalog/Прайс.md" />
+    <File Path="catalog/syzran.json" />
+  </Folder>
+</Solution>

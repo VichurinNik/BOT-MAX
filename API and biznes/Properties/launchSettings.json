@@ -1,0 +1,14 @@
+{
+  "profiles": {
+    "API and biznes": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "health/ready",
+      "applicationUrl": "http://127.0.0.1:5187",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Migrate": "true"
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+**/bin
+**/obj
+.vs
+.git
+.env*
+docs
+tests
+*.http
+*.user
+**/*.pfx
+**/*.key
+appsettings.*.json
+**/*.dump
+**/*.local.json
+**/*.pem
+**/secrets.json
+**/http-client.env.json
