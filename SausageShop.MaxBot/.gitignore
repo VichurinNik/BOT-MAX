@@ -1,0 +1,12 @@
+.venv/
+.early/
+.env*
+!.env.example
+__pycache__/
+.*_cache/
+.coverage*
+htmlcov/
+*.pem
+*.key
+state/
+*.log

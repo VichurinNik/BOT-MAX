@@ -1,0 +1,6 @@
+**
+!pyproject.toml
+!requirements.lock
+!src/
+!src/sausage_bot/
+!src/sausage_bot/*.py
