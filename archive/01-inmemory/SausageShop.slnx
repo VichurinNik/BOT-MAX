@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="SausageShop.ConsoleApp/SausageShop.ConsoleApp.csproj" />
+  <Project Path="SausageShop.Domain/SausageShop.Domain.csproj" />
+  <Project Path="SausageShop/SausageShop.Tests.csproj" Id="c2332376-6182-4a60-bbb1-36473d78d965" />
+  <Project Path="SausageShop.Infrastructure.InMemory/SausageShop.Infrastructure.InMemory.csproj" />
+  <Project Path="SausageShop.Contracts/SausageShop.Contracts.csproj" />
+  <Project Path="SausageShop.Application/SausageShop.Application.csproj" />
+  <Project Path="SausageShop.Api/SausageShop.Api.csproj" />
+</Solution>

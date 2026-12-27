@@ -1,0 +1,41 @@
+# Local workspaces and build results
+.vs/
+.vscode/
+.idea/
+bin/
+obj/
+TestResults/
+.venv/
+__pycache__/
+.*_cache/
+.coverage*
+*.user
+*.log
+*.tmp
+!archive/01-inmemory/SausageShop.ConsoleApp/SausageShop.ConsoleApp.csproj.Backup.tmp
+# Local configuration, credentials and certificates
+.env*
+!.env.example
+*.local.json
+appsettings.*.json
+secrets.json
+secrets/
+SausageShopPrivate/
+max-token
+*.pem
+*.key
+*.pfx
+*.crt
+*.agekey
+# Runtime state, customer data and backups
+state/
+backups/
+*.age
+*.dump*
+*.bak
+*.db*
+*.sqlite*
+*.sql
+*.zip
+*.partial
+

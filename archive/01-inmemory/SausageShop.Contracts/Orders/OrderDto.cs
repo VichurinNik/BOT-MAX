@@ -1,0 +1,1 @@
+namespace SausageShop.Contracts.Orders;
