@@ -19,9 +19,10 @@ STALE = "Кнопка устарела или предназначена дру�
 HELP = (
     "Выберите товар в каталоге, укажите количество и добавьте в корзину. "
     "Нажмите «Оформить заказ» и проверьте его перед подтверждением. "
-    "Укажите получателя, телефон и адрес в личном чате. Продолжить ввод можно через /delivery. Оплата при получении.\n\n"
+    "Укажите получателя, телефон и адрес в личном чате. Продолжить ввод можно через /delivery. "
+    "Организатор рассмотрит заявку. Решение придёт в личный чат. Оплата при получении.\n\n"
     + v.EXAMPLE
-    + "\n\nИзменение и отмена — в разделе «Мои заказы» до закрытия сбора."
+    + "\n\nИзменение и отмена — в разделе «Мои заказы» до окончания приёма заказов."
 )
 BACK = [("Каталог", "catalog"), v.HOME]
 
@@ -211,8 +212,8 @@ class Dialog:
                 if cb and isinstance(result, dict):
                     if result.get("editCancelled"):
                         feedback = "Изменения отменены"
-                    elif result.get("status") == "Confirmed":
-                        feedback = "Заказ принят"
+                    elif result.get("status") in {"PendingReview", "Confirmed"}:
+                        feedback = v.STATUS[result["status"]]
                     elif result.get("status") == "Cancelled":
                         feedback = "Заказ отменён"
                 view = None
@@ -409,7 +410,9 @@ class Dialog:
         page = min(page, (len(cart["items"]) - 1) // PAGE)
         lines = ["Корзина"]
         if oid := cart.get("editingOrderId"):
-            lines.append(f"Изменения заказа №{oid} вступят в силу после подтверждения.")
+            lines.append(
+                f"После подтверждения изменений заказ №{oid} снова поступит на рассмотрение."
+            )
         base = f"{cart['poolId']}:{cart['version']}"
         rows: Buttons = []
         for n, i in enumerate(
@@ -532,14 +535,18 @@ class Dialog:
                             )
                         ]
                     )
-            else:
-                text = f"Заказ №{order['orderId']} " + (
-                    "принят. Сообщим о готовности."
-                    if order["status"] == "Confirmed"
-                    else "отменён."
+            elif order.get("editCancelled"):
+                text = "Изменения отменены. Исходный заказ сохранён."
+            elif order["status"] == "PendingReview":
+                text = (
+                    f"Заказ №{order['orderId']} · На рассмотрении. Сообщим решение в личном чате."
                 )
-                if order.get("editCancelled"):
-                    text = "Изменения отменены. Исходный заказ сохранён."
+            elif order["status"] == "Confirmed":
+                text = f"Заказ №{order['orderId']} принят. Сообщим о готовности."
+            elif order["status"] == "Cancelled":
+                text = f"Заказ №{order['orderId']} отменён."
+            else:
+                raise ApiError(422)
             mid = data.get("messageId")
             await self._show(
                 target,
@@ -553,6 +560,10 @@ class Dialog:
             raise ApiError(403)
         if kind == "order.ready":
             text = v.receipt(f"Ваш заказ №{data['orderId']} готов!", data, self.tz)
+        elif kind == "order.approved":
+            text = f"Заказ №{data['orderId']} принят. Сообщим о готовности."
+        elif kind == "order.rejected":
+            text = f"Заказ №{data['orderId']} отклонён. Причина отказа — {data['reason']}"
         elif kind in {"order.production", "order.cancelled", "order.delivered"}:
             status = {
                 "order.production": "изготавливается",

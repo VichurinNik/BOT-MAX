@@ -97,6 +97,10 @@ def contacts(uid):
     for value in ['Иван','Тестов',f'+79000000{uid:03d}',f'Сызрань, Тестовая {uid}']:
         private(uid,value)
     click('Подтвердить заказ',uid,uid)
+def approve(record):
+    assert record['status']=='PendingReview'
+    accepted=api(f"orders/{record['id']}/review",dict(approve=True,updatedAt=record['updatedAt']))
+    assert accepted['status']=='Confirmed' and accepted['confirmedAt']
 orders=api(prefix+'orders')
 assert orders['total']==1
 order=orders['items'][0]
@@ -107,7 +111,9 @@ confirmed=click('Подтвердить',123,group)
 request(url,confirmed,headers)
 private(123,'/delivery')
 contacts(123)
-assert api('orders/'+str(order['id']))['status']=='Confirmed'
+assert not api(prefix+'production-plan') and not api(prefix+'shopping-list')
+api(prefix+'close',{},409)
+approve(api('orders/'+str(order['id'])))
 print('MAX fixture OK, one confirmed order',flush=True)
 def read(n):
     start=time.monotonic()
@@ -145,6 +151,8 @@ def wait_text(target,text):
         if any(row['target']==str(target) and text in row['body']['text'] for row in fixture()):return
         time.sleep(.25)
     raise RuntimeError('Expected notification missing')
+wait_text(123,'На рассмотрении')
+wait_text(123,f"Заказ №{order['id']} принят")
 wait_text(group,'Открыт сбор')
 wait_text(group,'закрыт')
 api(prefix+'start-production',{})
@@ -182,7 +190,11 @@ click('Оформить заказ',buyer,buyer)
 click('Подтвердить',buyer,buyer)
 contacts(buyer)
 placed=api(other+'orders')
-assert placed['total']==1 and placed['items'][0]['estimatedTotal']==265 and placed['items'][0]['status']=='Confirmed'
+assert placed['total']==1 and placed['items'][0]['estimatedTotal']==265 and placed['items'][0]['status']=='PendingReview'
+private(buyer,'/orders')
+wait_text(buyer,'На рассмотрении')
+approve(placed['items'][0])
+wait_text(buyer,f"Заказ №{placed['items'][0]['id']} принят")
 private(buyer,'/orders')
 wait_text(buyer,'Заказ принят')
 print('Private cart with two products, restart and history OK',flush=True)
@@ -193,6 +205,11 @@ def buy(uid):
 with ThreadPoolExecutor(max_workers=4) as workers:
     list(workers.map(buy,range(801,809)))
 assert api(other+'orders')['total']==9
+assert sum(x['quantity'] for x in api(other+'production-plan'))==2
+waiting=api(f'orders?poolId={new_pool}&status=PendingReview')
+assert waiting['total']==8
+for record in waiting['items']:
+    approve(record)
 assert sum(x['quantity'] for x in api(other+'production-plan'))==10
 accounts=set()
 for record in api(other+'orders')['items']:

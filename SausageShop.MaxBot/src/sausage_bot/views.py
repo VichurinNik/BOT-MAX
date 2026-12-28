@@ -11,6 +11,8 @@ type View = tuple[str, Buttons, str | None]
 
 STATUS = {
     "Draft": "Ожидает подтверждения",
+    "PendingReview": "На рассмотрении",
+    "Rejected": "Отклонён",
     "Confirmed": "Заказ принят",
     "InProduction": "Изготавливается",
     "Ready": "Готов к получению",
@@ -168,7 +170,7 @@ def totals(order: Data) -> str:
         parts.append("Товары — " + money(order["finalTotal"]))
     elif order.get("estimatedTotal") is not None:
         parts.append("Товары ≈ " + money(order["estimatedTotal"]))
-    if order.get("status") != "Cancelled":
+    if order.get("status") not in {"Cancelled", "Rejected"}:
         if order.get("deliveryFee") is None:
             parts.append("Доставка уточняется.")
         else:
@@ -180,6 +182,8 @@ def totals(order: Data) -> str:
 
 def receipt(title: str, order: Data, tz: ZoneInfo, preview: bool = False) -> str:
     parts = [title]
+    if order.get("status") == "Rejected" and order.get("rejectionReason"):
+        parts.append("Причина отказа — " + order["rejectionReason"])
     if order.get("createdAt"):
         parts.append("Дата заказа — " + date(order["createdAt"], tz))
     if order.get("poolId"):
@@ -189,6 +193,6 @@ def receipt(title: str, order: Data, tz: ZoneInfo, preview: bool = False) -> str
     parts.append(totals(order))
     if preview:
         parts.append("Точная сумма за весовые товары будет известна после взвешивания.")
-    if order.get("status") not in {"Cancelled", "Delivered"}:
+    if order.get("status") not in {"Cancelled", "Rejected", "Delivered"}:
         parts.append("Оплата при получении.")
     return "\n\n".join(parts)

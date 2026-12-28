@@ -247,11 +247,12 @@ async def test_change_cart(app, label, action):
     assert body["eventId"] == "cb1"
 
 
-async def test_order_navigation_and_change(app):
+@pytest.mark.parametrize("status", ["Confirmed", "PendingReview"])
+async def test_order_navigation_and_change(app, status):
     dialog, api, mx = app
     cancel = str(uuid4())
     order = CART | {
-        "status": "Confirmed",
+        "status": status,
         "id": 43,
         "canEdit": True,
         "canCancel": True,
@@ -301,7 +302,10 @@ async def test_nonpublic_notice(app, kind):
         await dialog.notify(notice(kind, GROUP, orderId=5))
 
 
-async def test_callback_status_edits_bot_message(app):
+@pytest.mark.parametrize(
+    "status,label", [("Confirmed", "принят"), ("PendingReview", "На рассмотрении")]
+)
+async def test_callback_status_edits_bot_message(app, status, label):
     dialog, _, mx = app
     await dialog.notify(
         notice(
@@ -310,12 +314,12 @@ async def test_callback_status_edits_bot_message(app):
             userId=USER,
             messageId="mid.1",
             callbackId="cb",
-            response={"status": "Confirmed", "orderId": 8},
+            response={"status": status, "orderId": 8},
         )
     )
     mx.send.assert_not_awaited()
     assert mx.edit.await_args.args[0] == "mid.1"
-    assert "принят" in mx.edit.await_args.args[1]
+    assert label in mx.edit.await_args.args[1]
 
 
 async def test_changed_cart_prompt(app):
@@ -387,9 +391,12 @@ async def test_cart_change_handoff(app):
     assert "Корзина" in mx.edit.await_args.args[1]
 
 
-async def test_act_feedback(app):
+@pytest.mark.parametrize(
+    "status,label", [("Confirmed", "принят"), ("PendingReview", "На рассмотрении")]
+)
+async def test_act_feedback(app, status, label):
     dialog, api, mx = app
-    api.request.return_value = {"orderId": 5, "status": "Confirmed"}
+    api.request.return_value = {"orderId": 5, "status": status}
     await dialog.notify(
         notice(
             "order.reply",
@@ -406,7 +413,7 @@ async def test_act_feedback(app):
         )
     )
     await dialog.handle(event(chat=GROUP, payload=key(mx.send.await_args, "Подтвердить")))
-    assert "принят" in mx.answer.await_args.args[1]
+    assert label in mx.answer.await_args.args[1]
 
 
 async def test_big_receipt(app):
@@ -447,11 +454,11 @@ async def test_backend_outage_rate_limit(app):
     assert "недоступен" in mx.send.await_args.args[1]
 
 
-@pytest.mark.asyncio
-async def test_delivery_on_existing_order(app):
+@pytest.mark.parametrize("status", ["Confirmed", "PendingReview"])
+async def test_delivery_on_existing_order(app, status):
     dialog, api, mx = app
     api.request.return_value = [
-        dict(CART, id=5, status="Confirmed", canSetDelivery=True, hasDelivery=False)
+        dict(CART, id=5, status=status, canSetDelivery=True, hasDelivery=False)
     ]
     await dialog.handle(event("/orders"))
     await dialog.handle(event(payload=key(mx.send.call_args, "Заказ №5")))
@@ -500,3 +507,50 @@ async def test_group_does_not_read_contact(app):
     assert "/delivery" in mx.answer.call_args.args[1]
     mx.edit.assert_not_awaited()
     mx.send.assert_not_awaited()
+
+
+async def test_rejected_order_history(app):
+    dialog, api, mx = app
+    api.request.return_value = [
+        dict(CART, id=43, status="Rejected", rejectionReason="Нет мест", amountDue=768)
+    ]
+    await dialog.handle(event("/orders"))
+    assert "Отклонён" in mx.send.await_args.args[1]
+    await dialog.handle(event(payload=key(mx.send.await_args, "Заказ №43")))
+    text = mx.edit.await_args.args[1]
+    assert "Нет мест" in text and "Отклонён" in text
+    assert "К оплате" not in text and "Оплата" not in text and "Доставка уточняется" not in text
+
+
+@pytest.mark.parametrize(
+    "kind,label", [("order.approved", "принят"), ("order.rejected", "Нет мест")]
+)
+async def test_review_notice_is_private(app, kind, label):
+    dialog, _, mx = app
+    data = {"orderId": 5, "reason": "Нет мест" if kind == "order.rejected" else None}
+    await dialog.notify(notice(kind, USER, **data))
+    assert mx.send.await_args.args[0] == USER
+    assert label in mx.send.await_args.args[1] and "№5" in mx.send.await_args.args[1]
+    with pytest.raises(ApiError):
+        await dialog.notify(notice(kind, GROUP, **data))
+    mx.send.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "confirming,label", [(True, "Подтвердить заказ"), (False, "Сохранить доставку")]
+)
+async def test_contact_review_explains_owner_decision(app, confirming, label):
+    dialog, api, mx = app
+    api.request.return_value = {
+        "step": "review",
+        "orderId": 5,
+        "token": str(uuid4()),
+        "confirming": confirming,
+        "first": "Иван",
+        "last": "Тестов",
+        "phone": "+79000000000",
+        "address": "Тестовая 1",
+    }
+    await dialog.handle(event("/delivery"))
+    assert "на рассмотрение" in mx.send.call_args.args[1]
+    assert key(mx.send.call_args, label)

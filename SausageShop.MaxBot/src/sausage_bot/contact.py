@@ -24,6 +24,11 @@ def contact_view(form: Data) -> View:
         rows.append([button("Да", "yes"), button("Изменить", change)])
     elif step == "review":
         prompt = f"Проверьте данные доставки\n{name}\n{phone}\n{address}\n\nСохраним их для следующих заказов."
+        prompt += (
+            " После подтверждения заказ поступит на рассмотрение."
+            if form["confirming"]
+            else " После сохранения заказ снова поступит на рассмотрение."
+        )
         rows.append(
             [button("Подтвердить заказ" if form["confirming"] else "Сохранить доставку", "save")]
         )
