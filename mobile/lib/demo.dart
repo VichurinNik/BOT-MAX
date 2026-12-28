@@ -13,8 +13,9 @@ class DemoApi extends ShopApi {
       pools = <Json>[],
       orders = <Json>[];
   final bought = <String, bool>{};
-  String stamp() => DateTime.now().toUtc().toIso8601String();
-  DemoApi() {
+  String stamp() => clock().toUtc().toIso8601String();
+  final DateTime Function() clock;
+  DemoApi({DateTime Function()? now}) : clock = now ?? DateTime.now {
     const names = ['Сервелат', 'Ветчина', 'Рубленая'];
     const formulas = [
       {
@@ -104,9 +105,18 @@ class DemoApi extends ShopApi {
         'status': i < 2 ? 'PendingReview' : 'Confirmed',
         'source': 'MaxPrivateChat',
         'updatedAt': stamp(),
-        'createdAt': DateTime.now()
+        'createdAt': clock()
             .toUtc()
-            .subtract(Duration(minutes: 12 + i * 27))
+            .subtract(
+              Duration(
+                days: i == 4
+                    ? 8
+                    : i == 3
+                    ? 1
+                    : 0,
+                minutes: i == 2 ? 0 : 12 + i * 27,
+              ),
+            )
             .toIso8601String(),
         'recipientFirstName': ['Анна', 'Павел', 'Мария', 'Иван', 'Елена'][i],
         'recipientLastName': i == 1 || i == 3 ? 'Примеров' : 'Примерова',
@@ -191,10 +201,42 @@ class DemoApi extends ShopApi {
     if (a.first != 'analytics' && a.length == 2)
       return lists[a.first]!.firstWhere((x) => x['id'] == id);
     final target = a.first == 'analytics' ? pid : id;
+    // Сызрань, UTC+4. Заказы учитываются по созданию, выдачи по факту передачи.
+    const offset = Duration(hours: 4);
+    final local = clock().toUtc().add(offset);
+    final today = DateTime.utc(local.year, local.month, local.day);
+    final period = params['period'];
+    final from = switch (period) {
+      'today' => today,
+      'week' => today.subtract(Duration(days: today.weekday - 1)),
+      'month' => DateTime.utc(local.year, local.month),
+      'year' => DateTime.utc(local.year),
+      null =>
+        params['from'] == null
+            ? null
+            : DateTime.parse("${params['from']}T00:00:00Z"),
+      _ => throw 'Неизвестный период',
+    };
+    final to = period != null
+        ? today
+        : params['to'] == null
+        ? null
+        : DateTime.parse("${params['to']}T00:00:00Z");
+    if (from != null && to != null && from.isAfter(to)) throw 'Проверьте даты';
+    final end = to?.add(const Duration(days: 1));
+    bool within(String? value) {
+      if (from == null && end == null) return true;
+      if (value == null) return false;
+      final day = DateTime.parse(value).toUtc().add(offset);
+      return (from == null || !day.isBefore(from)) &&
+          (end == null || day.isBefore(end));
+    }
+
     final active = orders
         .where(
           (o) =>
               (target == null || o['poolId'] == target) &&
+              within(o['createdAt']) &&
               [
                 'Confirmed',
                 'InProduction',
@@ -231,7 +273,12 @@ class DemoApi extends ShopApi {
         'orders': active.length,
         'estimatedTotal': sum(active, 'estimatedTotal'),
         'deliveredTotal': sum(
-          active.where((x) => x['status'] == 'Delivered'),
+          orders.where(
+            (x) =>
+                x['status'] == 'Delivered' &&
+                (target == null || x['poolId'] == target) &&
+                within(x['deliveredAt']),
+          ),
           'finalTotal',
         ),
         'estimatedGrams': sum(plan.values, 'estimatedWeightGrams'),
@@ -328,6 +375,7 @@ class DemoApi extends ShopApi {
             'cancel': 'Cancelled',
           }[a.last]!;
       }
+      if (a.last == 'deliver') o['deliveredAt'] = stamp();
       final total = o['finalTotal'] ?? o['estimatedTotal'];
       o['deliveryFee'] = o['deliveryCity'] == 'Сызрань' && total >= 1000
           ? 0
