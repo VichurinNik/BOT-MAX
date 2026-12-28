@@ -21,6 +21,22 @@ Future<void> click(WidgetTester t, Finder target) async {
 }
 
 void main() {
+  test('opening a draft snapshots the current active recipe', () async {
+    final api = DemoApi();
+    api.pools.first['status'] = 'Closed';
+    final draft = await api.post('order-pools', {
+      'name': 'Snapshot regression',
+      'products': [
+        {'productId': 1},
+      ],
+    });
+    expect(draft['products'][0]['recipeId'], 1);
+    await api.post('recipes', {...api.recipes.first, 'yieldGrams': 1000});
+    final opened = await api.post('order-pools/${draft['id']}/open');
+    expect(opened['products'][0]['recipeId'], api.recipes.last['id']);
+    expect(api.pools.last['products'][0]['recipeId'], 1);
+  });
+
   for (final (id, meat, spice) in [
     (1, '1 кг', '3 г'),
     (2, '1,2 кг', '4,8 г'),

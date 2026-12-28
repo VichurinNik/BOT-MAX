@@ -365,6 +365,23 @@ class DemoApi extends ShopApi {
       final set = orders.where((o) => o['poolId'] == id);
       if (a.last == 'open' && pools.any((x) => x['status'] == 'Open'))
         throw 'Уже есть открытый сбор';
+      if (a.last == 'open') {
+        if (pool['status'] != 'Draft') throw 'Открыть можно только черновик';
+        final offers = pool['products'] as List;
+        final snapshot = [
+          for (final offer in offers)
+            recipes
+                    .where(
+                      (r) =>
+                          r['productId'] == offer['productId'] && r['isActive'],
+                    )
+                    .firstOrNull?['id'] ??
+                (throw 'Нет рецепта для ${offer['name']}'),
+        ];
+        for (var i = 0; i < offers.length; i++) {
+          offers[i]['recipeId'] = snapshot[i];
+        }
+      }
       if (a.last == 'close' && set.any((o) => o['status'] == 'PendingReview'))
         throw 'Сначала разберите заявки';
       if (a.last == 'start-production') {
