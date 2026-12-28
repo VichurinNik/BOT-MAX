@@ -29,6 +29,45 @@ public sealed partial class ShopService
         }
     }
 
+    static void SubmitForReview(Order o)
+    {
+        o.Status = Status.PendingReview;
+        o.ConfirmedAt = null;
+        o.ConfirmAction = Guid.NewGuid();
+        o.CancelAction = Guid.NewGuid();
+    }
+
+    public async Task<OrderView> Review(long id, ReviewInput input, CancellationToken ct)
+    {
+        var o = await Read<Order>(id, ct);
+        Check(
+            o.Status == Status.PendingReview && o.UpdatedAt == input.UpdatedAt,
+            "Заявка изменилась. Обновите заказ",
+            409
+        );
+        var pool = await Read<Pool>(o.PoolId, ct);
+        Check(pool.Status == Stage.Open, "Сбор закрыт", 409);
+        if (input.Approve)
+        {
+            await Capacity(pool, o, ct);
+            o.Status = Status.Confirmed;
+            o.ConfirmedAt = DateTimeOffset.UtcNow;
+        }
+        else
+        {
+            o.RejectionReason = Text(input.Reason);
+            o.Status = Status.Rejected;
+            await ClearCart(o, ct);
+        }
+        Log(o, o.Status.ToString(), o.RejectionReason);
+        Notify(
+            input.Approve ? "order.approved" : "order.rejected",
+            (await Get<Customer>(o.CustomerId, ct)).MaxUserId,
+            new { orderId = o.Id, reason = o.RejectionReason }
+        );
+        return OrderView.From(await Save(o, ct));
+    }
+
     public async Task<OrderView> Manual(long? id, OrderInput input, CancellationToken ct) =>
         OrderView.From(await WriteOrder(id, input, Source.Manual, null, ct));
 
@@ -73,7 +112,7 @@ public sealed partial class ShopService
         Check(
             o.PoolId == p.Id
                 && o.CustomerId == customer.Id
-                && o.Status is Status.Draft or Status.Confirmed,
+                && o.Status is Status.Draft or Status.Confirmed or Status.PendingReview,
             "Заказ нельзя изменить",
             409
         );
@@ -82,17 +121,25 @@ public sealed partial class ShopService
             "Черновик MAX меняет только покупатель",
             403
         );
-        if (o.Status == Status.Confirmed)
+        if (o.Status is Status.Confirmed or Status.PendingReview)
         {
             // Исключаем заменяемые строки из расчёта занятого лимита в текущей транзакции.
+            var previous = o.Status;
             o.Status = Status.Draft;
             await db.SaveChangesAsync(ct);
             await ReplaceLines(o, p, d, ct);
             await Capacity(p, o, ct);
-            o.Status = Status.Confirmed;
+            if (source == Source.Manual)
+                o.Status = previous;
+            else
+                SubmitForReview(o);
         }
         else
+        {
             await ReplaceLines(o, p, d, ct);
+            if (source != Source.Manual)
+                await Capacity(p, o, ct);
+        }
         await Save(o, ct);
         Log(o, id == null ? "Created" : "Updated", d.Reason);
         if (correction)
@@ -253,10 +300,21 @@ public sealed partial class ShopService
         Status next,
         string? reason,
         CancellationToken ct,
-        bool owner = true
+        bool owner = true,
+        DateTimeOffset? updatedAt = null
     )
     {
         var o = await Read<Order>(id, ct);
+        Check(
+            updatedAt == null || o.UpdatedAt == updatedAt,
+            "Заказ изменился. Обновите заказ",
+            409
+        );
+        Check(
+            !owner || next != Status.Cancelled || o.Status != Status.PendingReview,
+            "Отклоните заявку с указанием причины",
+            409
+        );
         var p = await Read<Pool>(o.PoolId, ct);
         if (!owner)
             Accepting(p);
@@ -266,8 +324,11 @@ public sealed partial class ShopService
         switch (o.Status, next)
         {
             case (Status.Draft, Status.Confirmed):
+            case (Status.Draft, Status.PendingReview):
                 Check(
-                    !owner || o.Source == Source.Manual,
+                    owner
+                        ? o.Source == Source.Manual && next == Status.Confirmed
+                        : next == Status.PendingReview,
                     "Подтверждение доступно только покупателю",
                     403
                 );
@@ -284,11 +345,15 @@ public sealed partial class ShopService
                     "Заполните данные доставки",
                     409
                 );
-                o.ConfirmedAt = now;
-                // Кнопка отмены черновика не должна отменять уже принятый заказ.
-                o.CancelAction = Guid.NewGuid();
+                if (next == Status.Confirmed)
+                {
+                    o.ConfirmedAt = now;
+                    o.CancelAction = Guid.NewGuid();
+                }
+                else
+                    SubmitForReview(o);
                 break;
-            case (Status.Draft or Status.Confirmed, Status.Cancelled):
+            case (Status.Draft or Status.Confirmed or Status.PendingReview, Status.Cancelled):
                 if (owner && p.Status is Stage.Closed or Stage.Purchasing)
                     Text(reason);
                 else
@@ -318,22 +383,25 @@ public sealed partial class ShopService
             default:
                 throw new RuleError("Недопустимый переход заказа", 409);
         }
-        if (o.Status == Status.Draft || next == Status.Cancelled)
-        {
-            var cart = await Table<MaxCart>()
-                .SingleOrDefaultAsync(x => x.DraftId == o.Id || x.EditingOrderId == o.Id, ct);
-            if (cart != null)
-            {
-                cart.Clear();
-                cart.Version++;
-            }
-        }
+        if (next is Status.PendingReview or Status.Cancelled || o.Status == Status.Draft)
+            await ClearCart(o, ct);
         o.Status = next;
         Log(o, next.ToString(), reason);
         await Save(o, ct);
         if (next == Status.Cancelled && p.Status is Stage.Closed or Stage.Purchasing)
             await Recalculate(p, ct);
         return OrderView.From(o);
+    }
+
+    async Task ClearCart(Order o, CancellationToken ct)
+    {
+        var cart = await Table<MaxCart>()
+            .SingleOrDefaultAsync(x => x.DraftId == o.Id || x.EditingOrderId == o.Id, ct);
+        if (cart != null)
+        {
+            cart.Clear();
+            cart.Version++;
+        }
     }
 
     public async Task<OrderView> Weigh(long id, WeighInput input, CancellationToken ct)

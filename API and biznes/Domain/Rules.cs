@@ -20,6 +20,8 @@ public enum Status
     Ready,
     Delivered,
     Cancelled,
+    PendingReview,
+    Rejected,
 }
 
 public enum Source

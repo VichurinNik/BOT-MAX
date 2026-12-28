@@ -33,11 +33,25 @@ Invoke-RestMethod "$hostUrl/openapi/v1.json" -Headers $headers -OutFile "$env:TE
 | customers/{id}/orders | GET истории |
 | orders | GET списка и /{id}, POST, PUT /{id} |
 | orders/{id}/delivery | PUT расчёта доставки владельцем |
-| orders/{id} | POST confirm, cancel, weigh, ready, deliver |
+| orders/{id} | POST confirm, review, cancel, weigh, ready, deliver |
 | analytics/{report} | GET dashboard, products, customers, sales, ingredients, order-pools |
 | notifications/failed | GET недоставленных после исчерпания попыток |
 
 Для отчётов используйте period=today, week, month или year, либо from и to в формате YYYY-MM-DD включительно. Уточнить сбор можно через poolId. Начало недели — понедельник. По умолчанию все даты.
+
+## Решения владельца
+
+Запрос `GET /api/v1/orders?poolId=4&status=PendingReview&sort=review` возвращает заявки выбранного сбора. Поле `total` учитывает фильтры до пагинации. Без фильтра по статусу `sort=review` ставит ожидающие заявки первыми, затем остальные заказы. Внутри каждой группы сверху новые.
+
+Передайте в `POST /api/v1/orders/{id}/review` текущую метку `updatedAt` из карточки без округления. Для одобрения укажите `approve=true`. При отказе укажите причину для покупателя длиной до 200 символов.
+
+```json
+{"approve":false,"updatedAt":"2026-12-28T09:31:04.123456Z","reason":"Не осталось свободных мест в сборе"}
+```
+
+Сервер возвращает OrderView со статусом Confirmed или Rejected и полем rejectionReason. Пустая или слишком длинная причина отказа даёт 422. При устаревшей версии, повторном решении, закрытом сборе или нехватке лимита для одобрения сервер возвращает 409. Обновите карточку перед следующим действием. Маршрут confirm предназначен для ручных черновиков.
+
+Владельцу для отмены через `POST /api/v1/orders/{id}/cancel` рекомендуется передавать параметр запроса `updatedAt` из карточки в кодировке URL. При несовпадении версии сервер вернёт 409. Заявку PendingReview владелец может только одобрить или отклонить через review. Отмена покупателем через MAX остаётся доступной до срока приёма.
 
 ## Пример производственного цикла
 

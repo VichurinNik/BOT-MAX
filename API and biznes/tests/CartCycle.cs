@@ -152,6 +152,11 @@ public partial class ApiTests
                 ).StatusCode
         );
         var snapshot = await send($"orders/{orderId}", null, false);
+        await send(
+            $"orders/{orderId}/review",
+            new { approve = true, updatedAt = snapshot.GetProperty("updatedAt") },
+            false
+        );
         var profile = await send(
             $"customers/{snapshot.GetProperty("customerId").GetInt64()}",
             null,
@@ -205,9 +210,17 @@ public partial class ApiTests
                     )
                 ).StatusCode
         );
+        Assert.Equal(
+            2,
+            (await send($"order-pools/{pool}/production-plan", null, false)).GetArrayLength()
+        );
         await send("events", confirm, true);
+        Assert.Empty(
+            (await send($"order-pools/{pool}/production-plan", null, false)).EnumerateArray()
+        );
         var updated = await Get($"customers/{user}/orders");
         Assert.Single(updated.EnumerateArray());
+        Assert.Equal("PendingReview", updated[0].GetProperty("status").GetString());
         Assert.Equal(335, updated[0].GetProperty("estimatedTotal").GetDecimal());
         Assert.True(updated[0].GetProperty("canEdit").GetBoolean());
         Assert.Equal(1, updated[0].GetProperty("items")[0].GetProperty("quantity").GetInt32());
@@ -232,6 +245,16 @@ public partial class ApiTests
             335,
             (await Get($"customers/{user}/orders"))[0].GetProperty("estimatedTotal").GetDecimal()
         );
+        var removed = await send(
+            "events",
+            button with
+            {
+                actionId = updated[0].GetProperty("cancelAction").GetString(),
+                callbackId = "cancelPending",
+            },
+            true
+        );
+        Assert.Equal("Cancelled", removed.GetProperty("status").GetString());
         await Update(add with { version = 15, eventId = "new" });
         var stale = await Update(checkout with { version = 16, eventId = "stalePreview" });
         await Update(add with { version = 17, eventId = "changed" });

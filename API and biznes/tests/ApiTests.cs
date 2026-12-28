@@ -308,6 +308,57 @@ public partial class ApiTests
                     ).StatusCode
             );
             await CompleteContact(Send, e.userId, "first", false);
+            var reviewPath = $"orders/{o}/review";
+            var first = await Send($"orders/{o}");
+            Assert.Equal("PendingReview", first.GetProperty("status").GetString());
+            Assert.Empty((await Send(path + "production-plan")).EnumerateArray());
+            Assert.Empty((await Send(path + "shopping-list")).EnumerateArray());
+            Assert.Equal(0, (await Send("analytics/dashboard")).GetProperty("orders").GetInt32());
+            Assert.Equal(
+                1,
+                (await Send($"orders?poolId={pool}&status=PendingReview&sort=review"))
+                    .GetProperty("total")
+                    .GetInt32()
+            );
+            Assert.Equal(
+                409,
+                (int)(await c.PostAsJsonAsync(api + path + "close", new { })).StatusCode
+            );
+            object Approve(JsonElement row) =>
+                new { approve = true, updatedAt = row.GetProperty("updatedAt") };
+            async Task FailNotice(JsonElement notice)
+            {
+                await Send(
+                    $"outbox/{Id(notice)}/result",
+                    new { lease = notice.GetProperty("lease"), success = false },
+                    true
+                );
+                await Sql(
+                    $"UPDATE \"{db.SearchPath}\".\"Notice\" SET \"Until\" = now() - interval '1 minute' WHERE \"Id\"={Id(notice)}"
+                );
+            }
+            var initialBatch = await Send("outbox/claim", new { }, true);
+            var initialReply = Assert.Single(initialBatch.EnumerateArray(), x =>
+                x.GetProperty("target").GetInt64() == e.userId
+            );
+            Assert.Equal(
+                "PendingReview",
+                JsonSerializer
+                    .Deserialize<JsonElement>(initialReply.GetProperty("payload").GetString()!)
+                    .GetProperty("response")
+                    .GetProperty("status")
+                    .GetString()
+            );
+            await FailNotice(initialReply);
+            var approved = await Send(reviewPath, Approve(first));
+            var approval = Assert.Single(
+                (await Send("outbox/claim", new { }, true)).EnumerateArray()
+            );
+            Assert.Equal("order.approved", approval.GetProperty("kind").GetString());
+            Assert.Equal(e.userId, approval.GetProperty("target").GetInt64());
+            await FailNotice(approval);
+            Assert.Equal("Confirmed", approved.GetProperty("status").GetString());
+            Assert.Single((await Send(path + "production-plan")).EnumerateArray());
             var deliveryForm = await Send(
                 "contact",
                 new
@@ -360,6 +411,37 @@ public partial class ApiTests
                 }
             );
             Assert.Equal(409, (int)staleCancel.StatusCode);
+            var revised = await Send($"orders/{o}");
+            Assert.Equal("PendingReview", revised.GetProperty("status").GetString());
+            Assert.Empty((await Send(path + "production-plan")).EnumerateArray());
+            Assert.Equal(
+                409,
+                (int)(await c.PostAsJsonAsync(api + reviewPath, Approve(first))).StatusCode
+            );
+            Assert.Equal(
+                409,
+                (int)(await c.PostAsJsonAsync(api + $"orders/{o}/cancel", new { })).StatusCode
+            );
+            var retry = Assert.Single((await Send("outbox/claim", new { }, true)).EnumerateArray());
+            Assert.Equal("order.reply", retry.GetProperty("kind").GetString());
+            await FailNotice(retry);
+            await Sql(
+                $"UPDATE \"{db.SearchPath}\".\"Pool\" SET \"Deadline\" = now() - interval '1 minute' WHERE \"Id\"={pool}"
+            );
+            await Send(reviewPath, Approve(revised));
+            Assert.Equal(
+                409,
+                (int)(await c.PostAsJsonAsync(api + reviewPath, Approve(revised))).StatusCode
+            );
+            var latestApproval = Assert.Single(
+                (await Send("outbox/claim", new { }, true)).EnumerateArray()
+            );
+            Assert.Equal("order.approved", latestApproval.GetProperty("kind").GetString());
+            await Send(
+                $"outbox/{Id(latestApproval)}/result",
+                new { lease = latestApproval.GetProperty("lease"), success = true },
+                true
+            );
             await Send(path + "close", new { });
             if (
                 (
@@ -408,7 +490,10 @@ public partial class ApiTests
             )
                 Assert.Single((await Send("analytics/" + report)).EnumerateArray());
             var notices = await Send("outbox/claim", new { }, true);
-            if (notices.GetArrayLength() != 5)
+            Assert.DoesNotContain(notices.EnumerateArray(), n =>
+                n.GetProperty("kind").GetString() == "order.approved"
+            );
+            if (notices.GetArrayLength() != 2)
                 issues.Add("missing or duplicate outbox reply");
             Assert.Empty((await Send("outbox/claim", new { }, true)).EnumerateArray());
             var ready = notices
@@ -514,6 +599,139 @@ public partial class ApiTests
                 };
             var manual = Id(await Send("orders", Manual(3)));
             await Send($"orders/{manual}/confirm", new { });
+            // Два покупателя подают заявки на последнюю свободную штуку.
+            async Task<JsonElement> Submit(long user)
+            {
+                var draft = await Send(
+                    "events",
+                    e with
+                    {
+                        userId = user,
+                        messageId = $"race-{user}",
+                        timestamp = DateTimeOffset.UtcNow,
+                        text = "Заказ: 1 краковской",
+                    },
+                    true
+                );
+                await Send(
+                    "events",
+                    new
+                    {
+                        eventType = "message_callback",
+                        e.chatId,
+                        userId = user,
+                        callbackId = $"contact-{user}",
+                        actionId = draft.GetProperty("confirmAction"),
+                    },
+                    true
+                );
+                await CompleteContact(Send, user, $"race-{user}", false);
+                return await Send($"orders/{draft.GetProperty("orderId").GetInt64()}");
+            }
+            var contenders = new[] { await Submit(101), await Submit(102) };
+            var decisions = await Task.WhenAll(
+                contenders.Select(row =>
+                    c.PostAsJsonAsync(api + $"orders/{Id(row)}/review", Approve(row))
+                )
+            );
+            Assert.Single(decisions, x => x.IsSuccessStatusCode);
+            Assert.Single(decisions, x => (int)x.StatusCode == 409);
+            var loser = Array.FindIndex(decisions, x => !x.IsSuccessStatusCode);
+            var pending = contenders[loser];
+            var review = $"orders/{Id(pending)}/review";
+            Assert.Equal(
+                Id(pending),
+                Id((await Send("orders?sort=review&size=1")).GetProperty("items")[0])
+            );
+            object Reject(string reason) =>
+                new
+                {
+                    approve = false,
+                    updatedAt = pending.GetProperty("updatedAt"),
+                    reason,
+                };
+            foreach (var invalid in new[] { " ", new string('x', 201) })
+                Assert.Equal(
+                    422,
+                    (int)(await c.PostAsJsonAsync(api + review, Reject(invalid))).StatusCode
+                );
+            var rejected = await Send(review, Reject("Лимит исчерпан"));
+            Assert.Equal("Rejected", rejected.GetProperty("status").GetString());
+            Assert.Equal("Лимит исчерпан", rejected.GetProperty("rejectionReason").GetString());
+            var history = await Send($"customers/{101 + loser}/orders", null, true);
+            Assert.Single(history.EnumerateArray());
+            Assert.Equal("Лимит исчерпан", history[0].GetProperty("rejectionReason").GetString());
+            var refusal = Assert.Single(
+                (await Send("outbox/claim", new { }, true)).EnumerateArray(),
+                x => x.GetProperty("kind").GetString() == "order.rejected"
+            );
+            Assert.Equal(101 + loser, refusal.GetProperty("target").GetInt64());
+            Assert.Equal(
+                "Лимит исчерпан",
+                JsonSerializer
+                    .Deserialize<JsonElement>(refusal.GetProperty("payload").GetString()!)
+                    .GetProperty("reason")
+                    .GetString()
+            );
+            await Send($"orders/{Id(contenders[1 - loser])}/cancel", new { });
+            // Заказ создан вручную, но контакты меняет покупатель через MAX.
+            var linked = new
+            {
+                customerId = pending.GetProperty("customerId").GetInt64(),
+                poolId = copy,
+                items = new[] { new { productId = p, quantity = 1 } },
+            };
+            var linkedId = Id(await Send("orders", linked));
+            await Send($"orders/{linkedId}/confirm", new { });
+            var user = 101 + loser;
+            var linkedHistory = await Send($"customers/{user}/orders", null, true);
+            foreach (var flag in new[] { "canEdit", "canCancel", "canSetDelivery" })
+                Assert.True(linkedHistory[0].GetProperty(flag).GetBoolean());
+            await Send(
+                "contact",
+                new
+                {
+                    userId = user,
+                    chatId = user,
+                    eventId = "manual-start",
+                    action = "start",
+                    orderId = linkedId,
+                },
+                true
+            );
+            await CompleteContact(Send, user, "manual-contacts", true);
+            var linkedPath = $"orders/{linkedId}";
+            var linkedPending = await Send(linkedPath);
+            Assert.Equal("PendingReview", linkedPending.GetProperty("status").GetString());
+            Assert.Equal("Тестовая 2", linkedPending.GetProperty("deliveryAddress").GetString());
+            var ownerEdit = await c.PutAsJsonAsync(
+                api + linkedPath,
+                new
+                {
+                    linked.customerId,
+                    linked.poolId,
+                    linked.items,
+                    deliveryAddress = "Тестовая 2",
+                    notes = "Доставка",
+                }
+            );
+            ownerEdit.EnsureSuccessStatusCode();
+            var editedPending = await ownerEdit.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("PendingReview", editedPending.GetProperty("status").GetString());
+            Assert.Equal(
+                editedPending.GetProperty("updatedAt").GetDateTimeOffset(),
+                (await Send(linkedPath)).GetProperty("updatedAt").GetDateTimeOffset()
+            );
+            var accepted = await Send(linkedPath + "/review", Approve(editedPending));
+            string CancelPath(JsonElement row) =>
+                linkedPath
+                + "/cancel?updatedAt="
+                + Uri.EscapeDataString(row.GetProperty("updatedAt").GetString()!);
+            Assert.Equal(
+                409,
+                (int)(await c.PostAsJsonAsync(api + CancelPath(linkedPending), new { })).StatusCode
+            );
+            await Send(CancelPath(accepted), new { });
             async Task<long> Grams(int grams) =>
                 Id(
                     await Send(
@@ -780,6 +998,7 @@ public partial class ApiTests
             Assert.Equal("Тестовая 1", oldContact.GetProperty("deliveryAddress").GetString());
             var weightPath = $"orders/{weightPreview.GetProperty("orderId").GetInt64()}/";
             var weightedOrder = await Send(weightPath.TrimEnd('/'));
+            await Send(weightPath + "review", Approve(weightedOrder));
             Assert.Equal(JsonValueKind.Null, weightedOrder.GetProperty("amountDue").ValueKind);
             var weightLine = Id(
                 weightedOrder

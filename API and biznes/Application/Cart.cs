@@ -75,7 +75,7 @@ public sealed partial class ShopService
             )
             ?? throw new RuleError("Заказ недоступен", 403);
         Check(
-            order.Status == Status.Confirmed
+            order.Status is Status.Confirmed or Status.PendingReview
                 && (!cart.OriginalAction.HasValue || cart.OriginalAction == order.ConfirmAction),
             "Заказ уже изменился",
             409

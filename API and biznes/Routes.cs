@@ -159,6 +159,11 @@ public static partial class Routes
                     status
                 )
         );
+        api.MapPost(
+            "/orders/{id:long}/review",
+            (long id, ReviewInput input, ShopService s, CancellationToken ct) =>
+                s.Review(id, input, ct)
+        );
         api.MapPut(
             "/orders/{id:long}/delivery",
             (long id, DeliveryInput input, ShopService s, CancellationToken ct) =>
@@ -226,11 +231,20 @@ public static partial class Routes
             (long id, WeighInput input, ShopService s, CancellationToken ct) =>
                 s.Weigh(id, input, ct)
         );
+        api.MapPost(
+            "/orders/{id:long}/cancel",
+            (
+                long id,
+                string? reason,
+                DateTimeOffset? updatedAt,
+                ShopService s,
+                CancellationToken ct
+            ) => s.ChangeOrder(id, Status.Cancelled, reason, ct, updatedAt: updatedAt)
+        );
         foreach (
             var (action, status) in new Dictionary<string, Status>
             {
                 { "confirm", Status.Confirmed },
-                { "cancel", Status.Cancelled },
                 { "ready", Status.Ready },
                 { "deliver", Status.Delivered },
             }

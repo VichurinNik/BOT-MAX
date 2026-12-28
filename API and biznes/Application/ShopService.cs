@@ -32,7 +32,13 @@ public sealed partial class ShopService(IStore db, IOrderTextParser parser, Sett
     {
         if (row.Id == 0)
             Table<T>().Add(row);
-        row.UpdatedAt = DateTimeOffset.UtcNow;
+        // Маркер версии из ответа на запись должен совпадать с микросекундами PostgreSQL.
+        var now = DateTimeOffset.UtcNow;
+        var stamp = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+        row.UpdatedAt =
+            row.Id != 0 && stamp <= row.UpdatedAt
+                ? row.UpdatedAt.AddTicks(TimeSpan.TicksPerMicrosecond)
+                : stamp;
         await db.SaveChangesAsync(ct);
         return row;
     }

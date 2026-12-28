@@ -20,7 +20,14 @@ public sealed partial class ShopService
             from l in Table<Line>()
             join o in Table<Order>() on l.OrderId equals o.Id
             join p in Table<Offer>() on l.OfferId equals p.Id
-            where o.PoolId == id && o.Status != Status.Draft && o.Status != Status.Cancelled
+            where
+                o.PoolId == id
+                && (
+                    o.Status == Status.Confirmed
+                    || o.Status == Status.InProduction
+                    || o.Status == Status.Ready
+                    || o.Status == Status.Delivered
+                )
             group l by new { p.ProductId, p.Name } into g
             select new PlanItem(
                 g.Key.ProductId,

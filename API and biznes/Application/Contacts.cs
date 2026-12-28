@@ -125,8 +125,7 @@ public sealed partial class ShopService
                     x =>
                         x.Id == d.OrderId
                         && x.CustomerId == c.Id
-                        && x.Source != Source.Manual
-                        && x.Status == Status.Confirmed,
+                        && (x.Status == Status.Confirmed || x.Status == Status.PendingReview),
                     ct
                 )
                 ?? throw new RuleError("Заказ недоступен", 403);
@@ -226,21 +225,24 @@ public sealed partial class ShopService
                 }
                 c.DeliveryAddress = order.DeliveryAddress = f.Address;
                 c.ContactFormJson = null;
-                c.UpdatedAt = order.UpdatedAt = DateTimeOffset.UtcNow;
+                c.UpdatedAt = DateTimeOffset.UtcNow;
                 Log(order, "DeliveryContactSaved");
                 if (order.Status == Status.Draft)
+                    await ChangeOrder(order.Id, Status.PendingReview, null, ct, false);
+                else
                 {
-                    await ChangeOrder(order.Id, Status.Confirmed, null, ct, false);
-                    Notify(
-                        "order.reply",
-                        d.UserId,
-                        new
-                        {
-                            d.UserId,
-                            response = new { orderId = order.Id, status = "Confirmed" },
-                        }
-                    );
+                    SubmitForReview(order);
+                    await Save(order, ct);
                 }
+                Notify(
+                    "order.reply",
+                    d.UserId,
+                    new
+                    {
+                        d.UserId,
+                        response = new { orderId = order.Id, status = order.Status.ToString() },
+                    }
+                );
                 Seen("saved");
                 return new { step = "saved", orderId = order.Id };
             case ("input", _):

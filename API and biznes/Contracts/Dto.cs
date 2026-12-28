@@ -69,6 +69,12 @@ public record DeliveryInput(
     decimal? RatePerKm = null
 );
 
+public record ReviewInput(
+    [property: System.Text.Json.Serialization.JsonRequired] bool Approve,
+    DateTimeOffset UpdatedAt,
+    string? Reason = null
+);
+
 public record OrderInput(
     long CustomerId,
     long PoolId,
@@ -410,6 +416,7 @@ public record OrderView(
     string? RecipientFirstName,
     string? RecipientLastName,
     string? RecipientPhone,
+    string? RejectionReason,
     DateTimeOffset? ConfirmedAt,
     DateTimeOffset? CancelledAt,
     DateTimeOffset? DeliveredAt,
@@ -440,6 +447,7 @@ public record OrderView(
             x.RecipientFirstName,
             x.RecipientLastName,
             x.RecipientPhone,
+            x.RejectionReason,
             x.ConfirmedAt,
             x.CancelledAt,
             x.DeliveredAt,

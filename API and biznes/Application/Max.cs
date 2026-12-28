@@ -106,20 +106,22 @@ public sealed partial class ShopService
             var o = x.order;
             var open =
                 x.IsActive && x.Status == Stage.Open && !(x.Deadline <= DateTimeOffset.UtcNow);
-            var canCancel = open && o.Status is Status.Confirmed or Status.Draft;
+            var canEdit = open && o.Status is Status.Confirmed or Status.PendingReview;
+            var canCancel = canEdit || (open && o.Status == Status.Draft);
             return new
             {
                 o.Id,
                 o.PoolId,
                 o.Status,
+                o.RejectionReason,
                 o.CreatedAt,
                 o.EstimatedTotal,
                 o.FinalTotal,
                 o.DeliveryFee,
                 o.AmountDue,
                 x.DeliveryDate,
-                canEdit = open && o.Status == Status.Confirmed,
-                canSetDelivery = open && o.Status == Status.Confirmed && o.Source != Source.Manual,
+                canEdit,
+                canSetDelivery = canEdit,
                 hasDelivery = o.RecipientPhone != null && o.DeliveryAddress != null,
                 canCancel,
                 confirmAction = open && o.Status == Status.Draft && o.Source != Source.Manual
@@ -299,6 +301,28 @@ public sealed partial class ShopService
         return response;
     }
 
+    async Task<bool> ObsoleteReviewNotice(Notice notice, CancellationToken ct)
+    {
+        if (notice.Kind is not ("order.approved" or "order.reply"))
+            return false;
+        using var payload = JsonDocument.Parse(notice.Payload);
+        var data = payload.RootElement;
+        if (notice.Kind == "order.reply")
+        {
+            data = data.GetProperty("response");
+            if (
+                !data.TryGetProperty("status", out var status)
+                || status.GetString() != nameof(Status.PendingReview)
+            )
+                return false;
+        }
+        var order = await Get<Order>(data.GetProperty("orderId").GetInt64(), ct);
+        // При повторном одобрении того же заказа старая попытка уже не актуальна.
+        return notice.Kind == "order.approved"
+            ? order.Status != Status.Confirmed || order.ConfirmedAt > notice.CreatedAt
+            : order.Status != Status.PendingReview || order.UpdatedAt > notice.CreatedAt;
+    }
+
     public async Task<List<NoticeView>> Claim(CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
@@ -309,6 +333,13 @@ public sealed partial class ShopService
             .ToListAsync(ct);
         foreach (var n in batch)
         {
+            if (await ObsoleteReviewNotice(n, ct))
+            {
+                n.Done = true;
+                n.Lease = null;
+                n.Error = "superseded";
+                continue;
+            }
             if (n.Attempts > 0 && n.Kind == "pool.opened")
             {
                 using var payload = JsonDocument.Parse(n.Payload);

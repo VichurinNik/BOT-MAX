@@ -45,7 +45,13 @@ public sealed partial class ShopService
             TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), settings.Zone);
         var start = from.HasValue ? Boundary(from.Value) : DateTimeOffset.MinValue;
         var end = to.HasValue ? Boundary(to.Value.AddDays(1)) : DateTimeOffset.MaxValue;
-        var source = Table<Order>().AsNoTracking().Where(x => x.Status != Status.Draft);
+        var source = Table<Order>()
+            .AsNoTracking()
+            .Where(x =>
+                x.Status != Status.Draft
+                && x.Status != Status.PendingReview
+                && x.Status != Status.Rejected
+            );
         if (poolId != null)
             source = source.Where(x => x.PoolId == poolId);
         var delivered = await source

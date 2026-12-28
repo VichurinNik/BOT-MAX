@@ -40,7 +40,15 @@ public sealed partial class ShopService
         var key = typeof(T) == typeof(Customer) ? "DisplayName" : "Name";
         if (!string.IsNullOrWhiteSpace(q) && typeof(T).GetProperty(key) != null)
             rows = rows.Where(x => EF.Property<string>(x, key).ToLower().Contains(q.ToLower()));
-        var ordered = sort == "asc" ? rows.OrderBy(x => x.Id) : rows.OrderByDescending(x => x.Id);
+        var ordered = sort switch
+        {
+            "review" when typeof(T) == typeof(Order) => rows.OrderByDescending(x =>
+                    EF.Property<Status>(x, nameof(Order.Status)) == Status.PendingReview
+                )
+                .ThenByDescending(x => x.Id),
+            "asc" => rows.OrderBy(x => x.Id),
+            _ => rows.OrderByDescending(x => x.Id),
+        };
         return new(
             await rows.CountAsync(ct),
             (await ordered.Skip((n - 1) * take).Take(take).ToListAsync(ct)).Select(map).ToList()

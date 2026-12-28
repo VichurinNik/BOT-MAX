@@ -129,8 +129,15 @@ public sealed partial class ShopService
             );
         }
         var orders = await Table<Order>()
-            .Where(x => x.PoolId == id && x.Status != Status.Cancelled)
+            .Where(x =>
+                x.PoolId == id && x.Status != Status.Cancelled && x.Status != Status.Rejected
+            )
             .ToListAsync(ct);
+        Check(
+            next != Stage.Closed || orders.All(x => x.Status != Status.PendingReview),
+            "Сначала рассмотрите все заявки",
+            409
+        );
         switch (next)
         {
             case Stage.Closed:

@@ -112,12 +112,15 @@ public sealed class Order : Row
     public decimal? QuotedDeliveryFee { get; set; }
     public decimal? DeliveryFee { get; set; }
     public decimal? AmountDue =>
-        Status == Status.Cancelled ? null : (FinalTotal ?? EstimatedTotal) + DeliveryFee;
+        Status is Status.Cancelled or Status.Rejected
+            ? null
+            : (FinalTotal ?? EstimatedTotal) + DeliveryFee;
     public string? Notes { get; set; }
     public string? DeliveryAddress { get; set; }
     public string? RecipientFirstName { get; set; }
     public string? RecipientLastName { get; set; }
     public string? RecipientPhone { get; set; }
+    public string? RejectionReason { get; set; }
     public DateTimeOffset? ConfirmedAt { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }

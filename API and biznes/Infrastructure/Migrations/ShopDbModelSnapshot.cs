@@ -704,6 +704,9 @@ namespace Shop.Migrations
                     b.Property<string>("RecipientPhone")
                         .HasColumnType("text");
 
+                    b.Property<string>("RejectionReason")
+                        .HasColumnType("text");
+
                     b.Property<int>("Source")
                         .HasColumnType("integer");
 
