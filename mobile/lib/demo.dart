@@ -1,0 +1,391 @@
+import 'dart:convert';
+import 'api.dart';
+
+/// Данные примера живут только до выхода из учебного режима.
+class DemoApi extends ShopApi {
+  @override
+  bool get isDemo => true;
+  @override
+  Future<void> logout() async {}
+  final products = <Json>[],
+      ingredients = <Json>[],
+      recipes = <Json>[],
+      pools = <Json>[],
+      orders = <Json>[];
+  final bought = <String, bool>{};
+  String stamp() => DateTime.now().toUtc().toIso8601String();
+  DemoApi() {
+    const names = ['Сервелат', 'Ветчина', 'Рубленая'];
+    const formulas = [
+      {
+        'Мясо': 0.50,
+        'Смесь': 5,
+        'Соль': 9,
+        'Фосфат': 1.5,
+        'Арома': 2,
+        'Краситель': 0.5,
+      },
+      {
+        'Мясо': 0.60,
+        'ПЧМ': 1.2,
+        'Мускат': 0.6,
+        'Чеснок': 2.4,
+        'Сахар': 0.9,
+        'Фосфат': 2.4,
+      },
+      {
+        'Мясо': 0.68,
+        'ПЧМ': 1.36,
+        'Кориандр': 1.02,
+        'Кардамон': 0.68,
+        'Сахар': 3.4,
+        'Фосфат': 2.04,
+        'Арома': 2.72,
+      },
+    ];
+    for (int i = 0; i < 3; i++) {
+      final g = i == 0 ? 500 : 600;
+      products.add({
+        'id': i + 1,
+        'name': names[i],
+        'estimatedUnitWeightGrams': g,
+        'pricePerKg': 640,
+        'isActive': true,
+      });
+      final parts = <Json>[];
+      for (final e in formulas[i].entries) {
+        final it = ingredients.firstWhere(
+          (a) => a['name'] == e.key,
+          orElse: () {
+            final item = <String, dynamic>{
+              'id': ingredients.length + 1,
+              'name': e.key,
+              'unit': e.key == 'Мясо' ? 'Kg' : 'G',
+              'isActive': true,
+            };
+            ingredients.add(item);
+            return item;
+          },
+        );
+        parts.add({
+          'ingredientId': it['id'],
+          'unit': it['unit'],
+          'quantity': e.value,
+        });
+      }
+      recipes.add({
+        'id': i + 1,
+        'productId': i + 1,
+        'name': names[i],
+        'version': 1,
+        'isActive': true,
+        'yieldGrams': g,
+        'items': parts,
+        'notes': 'Предварительная раскладка',
+      });
+    }
+    pools.add({
+      'id': 1,
+      'name': 'Ближайшая партия',
+      'status': 'Open',
+      'products': [
+        for (final p in products)
+          {...p, 'productId': p['id'], 'recipeId': p['id']},
+      ],
+    });
+    for (int i = 0; i < 5; i++) {
+      final p = products[i % 3],
+          q = [2, 4, 3, 6, 4][i],
+          g = q * p['estimatedUnitWeightGrams'];
+      orders.add({
+        'id': 105 - i,
+        'poolId': 1,
+        'customerId': 10 + i,
+        'status': i < 2 ? 'PendingReview' : 'Confirmed',
+        'source': 'MaxPrivateChat',
+        'updatedAt': stamp(),
+        'createdAt': DateTime.now()
+            .toUtc()
+            .subtract(Duration(minutes: 12 + i * 27))
+            .toIso8601String(),
+        'recipientFirstName': ['Анна', 'Павел', 'Мария', 'Иван', 'Елена'][i],
+        'recipientLastName': i == 1 || i == 3 ? 'Примеров' : 'Примерова',
+        'deliveryAddress': 'Сызрань, ул. Примерная, ${i + 1}',
+        'recipientPhone': '+7 000 000-00-0$i',
+        'estimatedTotal': g * .64,
+        'items': [
+          {
+            'id': i + 1,
+            'offerId': p['id'],
+            'quantity': q,
+            'estimatedWeightGrams': g,
+            'pricePerKg': 640,
+            'estimatedPrice': g * .64,
+          },
+        ],
+      });
+    }
+  }
+  List<Json> scale(Json recipe, num grams, {bool round = true}) {
+    const factors = {'Kg': 1000, 'L': 1000, 'M': 100};
+    final rows = <int, Json>{};
+    for (final line in recipe['items']) {
+      final id = line['ingredientId'] as int;
+      final row = rows.putIfAbsent(
+        id,
+        () => {
+          ...ingredients.firstWhere((x) => x['id'] == id),
+          'ingredientId': id,
+          'quantity': 0.0,
+        },
+      );
+      row['quantity'] +=
+          line['quantity'] *
+          grams /
+          recipe['yieldGrams'] *
+          (factors[line['unit']] ?? 1) /
+          (factors[row['unit']] ?? 1);
+    }
+    if (round) roundPieces(rows.values);
+    return rows.values.toList();
+  }
+
+  void roundPieces(Iterable<Json> rows) {
+    for (final row in rows) {
+      if (row['unit'] == 'Piece') row['quantity'] = row['quantity'].ceil();
+    }
+  }
+
+  @override
+  Future<dynamic> get(String path) async =>
+      jsonDecode(jsonEncode(_read(Uri.parse(path))));
+  dynamic _read(Uri uri) {
+    final a = uri.pathSegments, params = uri.queryParameters;
+    final pid = int.tryParse(params['poolId'] ?? '');
+    final id = a.length > 1 ? int.tryParse(a[1]) : null;
+    final lists = {
+      'orders': orders,
+      'order-pools': pools,
+      'ingredients': ingredients,
+      'recipes': recipes,
+      'products': products,
+    };
+    if (a.length == 1) {
+      var rows = lists[a.first]!;
+      if (a.first == 'orders') {
+        rows = rows
+            .where(
+              (x) =>
+                  (pid == null || pid == x['poolId']) &&
+                  (params['status'] == null || x['status'] == params['status']),
+            )
+            .toList();
+      }
+      final size = int.parse(params['size'] ?? '30'),
+          page = int.parse(params['page'] ?? '1');
+      return {
+        'total': rows.length,
+        'items': rows.skip((page - 1) * size).take(size).toList(),
+      };
+    }
+    if (a.first != 'analytics' && a.length == 2)
+      return lists[a.first]!.firstWhere((x) => x['id'] == id);
+    final target = a.first == 'analytics' ? pid : id;
+    final active = orders
+        .where(
+          (o) =>
+              (target == null || o['poolId'] == target) &&
+              [
+                'Confirmed',
+                'InProduction',
+                'Ready',
+                'Delivered',
+              ].contains(o['status']),
+        )
+        .toList();
+    final plan = <int, Json>{};
+    for (final o in active) {
+      for (final l in o['items']) {
+        final p = products.firstWhere((x) => x['id'] == l['offerId']);
+        final row = plan.putIfAbsent(
+          p['id'],
+          () => {
+            'name': p['name'],
+            'productId': p['id'],
+            'quantity': 0,
+            'estimatedWeightGrams': 0,
+            'actualWeightGrams': 0,
+          },
+        );
+        row['quantity'] += l['quantity'];
+        row['estimatedWeightGrams'] += l['estimatedWeightGrams'];
+        row['actualWeightGrams'] += l['actualWeightGrams'] ?? 0;
+        row['estimatedGrams'] = row['estimatedWeightGrams'];
+        row['actualGrams'] = row['actualWeightGrams'];
+      }
+    }
+    num sum(Iterable<Json> rows, String k) =>
+        rows.fold<num>(0, (n, o) => n + (o[k] ?? 0));
+    if (['summary', 'dashboard'].contains(a.last))
+      return {
+        'orders': active.length,
+        'estimatedTotal': sum(active, 'estimatedTotal'),
+        'deliveredTotal': sum(
+          active.where((x) => x['status'] == 'Delivered'),
+          'finalTotal',
+        ),
+        'estimatedGrams': sum(plan.values, 'estimatedWeightGrams'),
+        'quantity': sum(plan.values, 'quantity'),
+        'actualGrams': sum(plan.values, 'actualWeightGrams'),
+      };
+    if (['production-plan', 'products'].contains(a.last))
+      return plan.values.toList();
+    final need = <int, Json>{};
+    for (final row in plan.values) {
+      for (final it in scale(
+        recipes.firstWhere(
+          (r) =>
+              r['id'] ==
+              pools
+                  .firstWhere((p) => p['id'] == target)['products']
+                  .firstWhere(
+                    (o) => o['productId'] == row['productId'],
+                  )['recipeId'],
+        ),
+        row['estimatedWeightGrams'],
+        round: false,
+      )) {
+        final key = it['id'];
+        final dest = need.putIfAbsent(
+          key,
+          () => {
+            ...it,
+            'quantity': 0,
+            'purchased': bought['$target/$key'] ?? false,
+          },
+        );
+        dest['quantity'] += it['quantity'];
+      }
+    }
+    roundPieces(need.values);
+    return need.values.toList();
+  }
+
+  @override
+  Future<dynamic> put(String path, [Json? body]) => post(path, body);
+  @override
+  Future<dynamic> post(String path, [Json? body]) async {
+    final u = Uri.parse(path), a = u.pathSegments, b = body ?? {};
+    final id = a.length > 1 ? int.parse(a[1]) : 0;
+    if (a.first == 'recipes') {
+      if (a.last == 'calculate')
+        return scale(recipes.firstWhere((r) => r['id'] == id), b['grams']);
+      final old = recipes
+          .where((r) => r['productId'] == b['productId'])
+          .toList();
+      for (final r in old) {
+        r['isActive'] = false;
+      }
+      recipes.add({
+        ...b,
+        'id': recipes.length + 1,
+        'version': old.length + 1,
+        'isActive': true,
+      });
+      return recipes.last;
+    }
+    if (a.first == 'ingredients') {
+      ingredients.add({...b, 'id': ingredients.length + 1, 'isActive': true});
+      return ingredients.last;
+    }
+    if (a.first == 'orders') {
+      final o = orders.firstWhere((x) => x['id'] == id);
+      switch (a.last) {
+        case 'review':
+          if (o['updatedAt'] != b['updatedAt'] ||
+              o['status'] != 'PendingReview')
+            throw 'Обновите заказ';
+          o['status'] = b['approve'] ? 'Confirmed' : 'Rejected';
+          o['rejectionReason'] = b['reason'];
+        case 'delivery':
+          o['deliveryCity'] = b['city'];
+          o['quotedDeliveryFee'] = b['fee'];
+        case 'weigh':
+          num total = 0;
+          for (final l in o['items']) {
+            final g = b['items'].firstWhere(
+              (x) => x['itemId'] == l['id'],
+            )['actualWeightGrams'];
+            l['actualWeightGrams'] = g;
+            l['finalPrice'] = g * .64;
+            total += g * .64;
+          }
+          o['finalTotal'] = total;
+        default:
+          o['status'] = {
+            'ready': 'Ready',
+            'deliver': 'Delivered',
+            'cancel': 'Cancelled',
+          }[a.last]!;
+      }
+      final total = o['finalTotal'] ?? o['estimatedTotal'];
+      o['deliveryFee'] = o['deliveryCity'] == 'Сызрань' && total >= 1000
+          ? 0
+          : o['quotedDeliveryFee'];
+      if (o['deliveryFee'] != null) o['amountDue'] = total + o['deliveryFee'];
+      o['updatedAt'] = stamp();
+      return o;
+    }
+    if (a.first == 'order-pools') {
+      if (id == 0) {
+        pools.insert(0, {
+          'id': pools.length + 1,
+          'name': b['name'],
+          'products': [
+            for (final x in b['products'])
+              {
+                ...products.firstWhere((p) => p['id'] == x['productId']),
+                'productId': x['productId'],
+                'recipeId': recipes
+                    .where(
+                      (r) => r['productId'] == x['productId'] && r['isActive'],
+                    )
+                    .firstOrNull?['id'],
+              },
+          ],
+          'status': 'Draft',
+        });
+        return pools.first;
+      }
+      final pool = pools.firstWhere((x) => x['id'] == id);
+      if (a[2] == 'shopping-list') {
+        bought['$id/${a.last}'] = u.queryParameters['purchased'] == 'true';
+        return {};
+      }
+      final set = orders.where((o) => o['poolId'] == id);
+      if (a.last == 'open' && pools.any((x) => x['status'] == 'Open'))
+        throw 'Уже есть открытый сбор';
+      if (a.last == 'close' && set.any((o) => o['status'] == 'PendingReview'))
+        throw 'Сначала разберите заявки';
+      if (a.last == 'start-production') {
+        for (final o in set.where((x) => x['status'] == 'Confirmed')) {
+          o['status'] = 'InProduction';
+        }
+      }
+      if (a.last == 'ready' && set.any((o) => o['status'] == 'InProduction'))
+        throw 'Остались неготовые заказы';
+      if (a.last == 'complete' && set.any((o) => o['status'] == 'Ready'))
+        throw 'Остались невыданные заказы';
+      pool['status'] = {
+        'open': 'Open',
+        'close': 'Closed',
+        'purchasing': 'Purchasing',
+        'start-production': 'InProduction',
+        'ready': 'Ready',
+        'complete': 'Completed',
+      }[a.last]!;
+      return pool;
+    }
+    throw 'Недоступно в деморежиме';
+  }
+}

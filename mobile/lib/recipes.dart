@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'ui.dart';
 
@@ -271,6 +271,33 @@ class _EditorState extends State<_Editor> {
   ];
   bool busy = false;
   final form = GlobalKey<FormState>();
+  bool verifySave = false;
+  bool sameRecipe(Json saved, Json body) {
+    for (final key in [
+      'productId',
+      'name',
+      'description',
+      'notes',
+      'yieldGrams',
+    ]) {
+      if (saved[key] != body[key]) return false;
+    }
+    final rows = (saved['items'] as List).toList();
+    for (final part in body['items']) {
+      final i = rows.indexWhere(
+        (r) => [
+          'ingredientId',
+          'quantity',
+          'unit',
+          'notes',
+        ].every((k) => r[k] == part[k]),
+      );
+      if (i < 0) return false;
+      rows.removeAt(i);
+    }
+    return rows.isEmpty;
+  }
+
   Future<void> add() async {
     final chosen = await showDialog<Json>(
       context: context,
@@ -331,12 +358,23 @@ class _EditorState extends State<_Editor> {
       }
       setState(() => busy = true);
       try {
-        ingredient = await widget.api.post('ingredients', {
-          'name': name,
-          'unit': measure,
-        });
+        final match = (await widget.api.all('ingredients'))
+            .where(
+              (i) =>
+                  i['isActive'] == true &&
+                  i['unit'] == measure &&
+                  i['name'].toString().toLowerCase() == name.toLowerCase(),
+            )
+            .firstOrNull;
+        ingredient =
+            match ??
+            await widget.api.post('ingredients', {
+              'name': name,
+              'unit': measure,
+            });
         if (!mounted) return;
-        widget.ingredients.add(ingredient);
+        if (!widget.ingredients.any((i) => i['id'] == ingredient['id']))
+          widget.ingredients.add(ingredient);
       } catch (e) {
         if (mounted) tell(context, e);
         return;
@@ -377,6 +415,29 @@ class _EditorState extends State<_Editor> {
             },
         ],
       };
+      if (verifySave) {
+        final active = (await widget.api.all('recipes'))
+            .where(
+              (r) =>
+                  r['productId'] == body['productId'] && r['isActive'] == true,
+            )
+            .firstOrNull;
+        if (!mounted) return;
+        if (active != null && sameRecipe(active, body)) {
+          Navigator.pop(context, true);
+          return;
+        }
+        if (!await ask(
+          context,
+          'Сохранить новую версию?',
+          'Состав на сервере отличается от формы. Проверьте данные перед повторной отправкой.',
+          'Сохранить',
+        )) {
+          if (mounted) setState(() => busy = false);
+          return;
+        }
+      }
+      verifySave = true;
       if (widget.recipe == null) {
         await widget.api.post('recipes', body);
       } else {
