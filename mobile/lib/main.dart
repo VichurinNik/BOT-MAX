@@ -91,6 +91,40 @@ class _WorkshopState extends State<Workshop> {
       supportedLocales: const [Locale('ru')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: base.copyWith(
+        dividerTheme: const DividerThemeData(color: rule, thickness: 1),
+        navigationBarTheme: NavigationBarThemeData(
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (st) => TextStyle(
+              fontSize: 12,
+              fontWeight: st.contains(WidgetState.selected)
+                  ? FontWeight.w800
+                  : FontWeight.w500,
+              color: st.contains(WidgetState.selected) ? pine : muted,
+            ),
+          ),
+          iconTheme: WidgetStateProperty.resolveWith(
+            (st) => IconThemeData(
+              color: st.contains(WidgetState.selected) ? pine : muted,
+              size: 24,
+            ),
+          ),
+        ),
+        chipTheme: ChipThemeData(
+          backgroundColor: Colors.white,
+          selectedColor: pine,
+          checkmarkColor: Colors.white,
+          side: BorderSide.none,
+          shape: const StadiumBorder(),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+
         textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
         appBarTheme: const AppBarTheme(
           backgroundColor: paper,
@@ -107,7 +141,7 @@ class _WorkshopState extends State<Workshop> {
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(15),
-            borderSide: const BorderSide(color: Color(0xffdadfd9)),
+            borderSide: const BorderSide(color: Color(0xffd9cfce)),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
@@ -117,6 +151,7 @@ class _WorkshopState extends State<Workshop> {
               borderRadius: BorderRadius.circular(15),
             ),
             textStyle: const TextStyle(
+              fontFamily: 'Roboto',
               fontWeight: FontWeight.w700,
               fontSize: 15,
             ),
@@ -193,7 +228,13 @@ class _LoginState extends State<Login> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Center(child: Brand()),
+                const Center(
+                  child: SizedBox(
+                    width: 145,
+                    height: 107,
+                    child: CustomPaint(painter: DeliArt()),
+                  ),
+                ),
                 const SizedBox(height: 16),
                 const Text(
                   'Мастерская',
@@ -213,6 +254,7 @@ class _LoginState extends State<Login> {
                 TextField(
                   controller: server,
                   keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.next,
                   autocorrect: false,
                   decoration: const InputDecoration(
                     labelText: 'Адрес сервера',
@@ -224,12 +266,14 @@ class _LoginState extends State<Login> {
                 TextField(
                   controller: password,
                   obscureText: obscure,
+                  textInputAction: TextInputAction.next,
                   enableSuggestions: false,
                   autocorrect: false,
                   decoration: InputDecoration(
                     labelText: 'Пароль владельца',
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
+                      tooltip: obscure ? 'Показать пароль' : 'Скрыть пароль',
                       onPressed: () => setState(() => obscure = !obscure),
                       icon: Icon(
                         obscure
@@ -264,7 +308,9 @@ class _LoginState extends State<Login> {
                 ),
                 const SizedBox(height: 12),
                 TextButton.icon(
-                  onPressed: busy ? null : () => widget.enter(DemoApi()),
+                  onPressed: busy
+                      ? null
+                      : () => widget.enter(DemoApi(examples: false)),
                   icon: const Icon(Icons.play_circle_outline),
                   label: const Text('Открыть деморежим'),
                 ),
@@ -279,20 +325,6 @@ class _LoginState extends State<Login> {
         ),
       ),
     ),
-  );
-}
-
-class Brand extends StatelessWidget {
-  const Brand({super.key});
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 72,
-    height: 72,
-    decoration: BoxDecoration(
-      color: pine,
-      borderRadius: BorderRadius.circular(22),
-    ),
-    child: const Icon(Icons.storefront_rounded, size: 44, color: Colors.white),
   );
 }
 
@@ -353,6 +385,16 @@ class _ShellState extends State<Shell> {
     }
   }
 
+  void navigate(int v, {String? status}) {
+    if (v == tab) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      tab = v;
+      filter = status;
+    });
+    if (v == 0 || v == 3) load();
+  }
+
   Future<void> choose() async {
     final result = await showModalBottomSheet<int>(
       context: context,
@@ -382,8 +424,14 @@ class _ShellState extends State<Shell> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
+        toolbarHeight: 64,
         title: Row(
           children: [
+            if (!api.isDemo)
+              const Padding(
+                padding: EdgeInsets.only(right: 8),
+                child: Icon(Icons.storefront_rounded, color: pine),
+              ),
             if (api.isDemo)
               Container(
                 padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
@@ -405,21 +453,24 @@ class _ShellState extends State<Shell> {
             Expanded(
               child: InkWell(
                 onTap: pools.isEmpty ? null : choose,
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        pool?['name'] ?? 'Мастерская',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                child: SizedBox(
+                  height: 48,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          pool?['name'] ?? 'Мастерская',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
-                    if (pools.isNotEmpty)
-                      const Icon(Icons.expand_more, size: 19),
-                  ],
+                      if (pools.isNotEmpty)
+                        const Icon(Icons.expand_more, size: 19),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -459,11 +510,9 @@ class _ShellState extends State<Shell> {
                   0 => Home(
                     api,
                     pool,
-                    (value) => setState(() {
-                      filter = value;
-                      tab = 1;
-                    }),
+                    (value) => navigate(1, status: value),
                     () => load(),
+                    navigate,
                   ),
                   1 => Orders(api, pool, pools, filter),
                   2 => Calculator(api),
@@ -473,18 +522,12 @@ class _ShellState extends State<Shell> {
               ),
       ),
       bottomNavigationBar: NavigationBar(
-        height: 72,
+        height: 86,
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         indicatorColor: mint,
         selectedIndex: tab,
-        onDestinationSelected: (v) {
-          setState(() {
-            tab = v;
-            filter = null;
-          });
-          if (v == 0 || v == 3) load();
-        },
+        onDestinationSelected: navigate,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.space_dashboard_outlined),
@@ -497,8 +540,18 @@ class _ShellState extends State<Shell> {
             label: 'Заказы',
           ),
           NavigationDestination(
-            icon: Icon(Icons.calculate_outlined),
-            selectedIcon: Icon(Icons.calculate),
+            icon: CircleAvatar(
+              radius: 22,
+              backgroundColor: mint,
+              foregroundColor: pine,
+              child: Icon(Icons.calculate_outlined, size: 29),
+            ),
+            selectedIcon: CircleAvatar(
+              radius: 22,
+              backgroundColor: pine,
+              foregroundColor: Colors.white,
+              child: Icon(Icons.calculate, size: 29),
+            ),
             label: 'Расчёт',
           ),
           NavigationDestination(

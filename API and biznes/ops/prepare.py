@@ -10,6 +10,7 @@ from cryptography.x509.oid import NameOID
 root = Path(os.environ["SHOP_HOME"]).resolve()
 if root.is_relative_to(Path(__file__).resolve().parents[1]):
     raise SystemExit("Храните секреты вне проекта")
+os.umask(0o077)
 root.mkdir(mode=0o700,parents=True,exist_ok=False)
 if os.name == 'nt':
     current = subprocess.check_output(['whoami','/user','/fo','csv','/nh'],encoding='utf-8',errors='replace').strip().split(',')[-1].strip('"')
@@ -24,7 +25,7 @@ for name in ['runtime','backup','postgres','bot','callback','webhook','protectio
 save('max-token','')
 save('owner','Aa3!'+secrets.token_urlsafe(27))
 save('totp',base64.b32encode(secrets.token_bytes(20)))
-keypair=subprocess.check_output(['docker','run','--rm','shop-ops-local','age-keygen'],stderr=subprocess.DEVNULL).decode()
+keypair=subprocess.check_output(['docker','run','--rm','--network','none','--log-driver','none','shop-ops-local','age-keygen'],stderr=subprocess.DEVNULL).decode()
 save('restore.agekey',keypair)
 save('recipient',next(s.split(': ',1)[1] for s in keypair.splitlines() if s.startswith('# public key:')))
 def certificate(name,days,tls=False):

@@ -123,21 +123,24 @@ class _ProductionState extends State<Production> {
     }
   }
 
-  Widget advance(String label, String action, String message) => FilledButton(
-    onPressed: busy
-        ? null
-        : () async {
-            if (!await ask(context, '$label?', message, label) || !mounted)
-              return;
-            setState(() => busy = true);
-            try {
-              await widget.api.post('$path/$action');
-            } catch (e) {
-              if (mounted) tell(context, e);
-            }
-            if (mounted) widget.reload();
-          },
-    child: Text(label),
+  Widget advance(String label, String action, String message) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: FilledButton(
+      onPressed: busy
+          ? null
+          : () async {
+              if (!await ask(context, '$label?', message, label) || !mounted)
+                return;
+              setState(() => busy = true);
+              try {
+                await widget.api.post('$path/$action');
+              } catch (e) {
+                if (mounted) tell(context, e);
+              }
+              if (mounted) widget.reload();
+            },
+      child: Text(label),
+    ),
   );
   Widget totals() => FutureBuilder(
     future: plan,
@@ -167,6 +170,23 @@ class _ProductionState extends State<Production> {
             ),
           ),
           section('Сырьё'),
+          if (shopping && needs.isNotEmpty) ...[
+            Text(
+              'Закуплено позиций: ${needs.where((n) => n['purchased'] == true).length} из ${needs.length}',
+              style: const TextStyle(color: leaf, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value:
+                  needs.where((n) => n['purchased'] == true).length /
+                  needs.length,
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(6),
+              color: leaf,
+              backgroundColor: rule,
+            ),
+            const SizedBox(height: 10),
+          ],
           Text(
             stage == 'Open'
                 ? 'Предварительно по принятым заказам. При закрытии список сохранится.'

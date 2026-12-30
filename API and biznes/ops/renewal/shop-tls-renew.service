@@ -1,0 +1,15 @@
+[Unit]
+Description=Renew internal TLS for Sausage Shop if due
+After=network-online.target docker.service caddy.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+ExecStart=/usr/bin/python3 -I -B /opt/sausage-shop/shop-tls-1.0/renew.py --apply
+TimeoutStartSec=40min
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=read-only

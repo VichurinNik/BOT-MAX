@@ -1,12 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
-const ink = Color(0xff192f2b),
-    pine = Color(0xff175746),
-    clay = Color(0xffc45131),
-    muted = Color(0xff64736d),
-    paper = Color(0xfff7f6f0),
-    mint = Color(0xffe0eee5);
+const ink = Color(0xff291e24),
+    pine = Color(0xff782338),
+    clay = Color(0xffaa381e),
+    muted = Color(0xff70626a),
+    paper = Color(0xfffaf7f3),
+    mint = Color(0xfffae6e3),
+    grape = Color(0xff51152a),
+    gold = Color(0xffffd497),
+    leaf = Color(0xff1a674b),
+    rule = Color(0xffeae2df);
 String fmt(num? v) =>
     v == null ? '—' : NumberFormat('#,##0.######', 'ru').format(v);
 String money(num? v) =>
@@ -60,8 +64,8 @@ class Panel extends StatelessWidget {
     padding: padding ?? const EdgeInsets.all(17),
     decoration: BoxDecoration(
       color: color ?? Colors.white,
-      borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: ink.withValues(alpha: .06)),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: color == null ? rule : Colors.transparent),
     ),
     child: child,
   );
@@ -106,9 +110,9 @@ Widget pair(String s, String v) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 5),
   child: Row(
     children: [
-      Expanded(child: Text(s)),
+      Expanded(child: Text(s, style: const TextStyle(fontSize: 15))),
       const SizedBox(width: 8),
-      Flexible(
+      Expanded(
         child: Text(
           v,
           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -156,3 +160,116 @@ Future<bool> ask(
       ),
     ) ??
     false;
+
+class StatusTag extends StatelessWidget {
+  const StatusTag(this.status, {super.key});
+  final String? status;
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = switch (status) {
+      'PendingReview' ||
+      'Purchasing' => (const Color(0xffffebc9), const Color(0xff89400a)),
+      'Confirmed' || 'Ready' || 'Open' => (const Color(0xffdef2e7), leaf),
+      'Rejected' || 'Cancelled' => (mint, clay),
+      'InProduction' => (const Color(0xffe6e9ff), const Color(0xff434787)),
+      _ => (paper, muted),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        states[status] ?? '—',
+        style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 13),
+      ),
+    );
+  }
+}
+
+class ProductBars extends StatelessWidget {
+  const ProductBars(
+    this.rows, {
+    super.key,
+    this.weightField = 'estimatedWeightGrams',
+  });
+  final String weightField;
+  final List rows;
+  @override
+  Widget build(BuildContext context) {
+    final total = rows.fold<double>(
+      0,
+      (sum, p) => sum + (p[weightField] as num? ?? 0),
+    );
+    const colors = [
+      pine,
+      Color(0xffd26a41),
+      Color(0xff428276),
+      Color(0xffc28a2f),
+    ];
+    return Column(
+      children: [
+        for (final (i, p) in rows.indexed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        p['name'],
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                    if ((p['quantity'] ?? 0) > 0)
+                      Text(
+                        '${fmt(p['quantity'])} шт.',
+                        style: const TextStyle(color: muted),
+                      ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        weight(p[weightField]),
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (total > 0) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: (p[weightField] ?? 0) / total,
+                    color: colors[i % colors.length],
+                    backgroundColor: paper,
+                    minHeight: 6,
+                    borderRadius: BorderRadius.circular(8),
+                    semanticsLabel: 'Доля по весу',
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+Text filterText(String title, bool selected) => Text(
+  title,
+  style: TextStyle(
+    fontFamily: 'Roboto',
+    fontWeight: FontWeight.w600,
+    fontSize: 14,
+    color: selected ? Colors.white : ink,
+  ),
+);

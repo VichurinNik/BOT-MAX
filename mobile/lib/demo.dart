@@ -15,7 +15,9 @@ class DemoApi extends ShopApi {
   final bought = <String, bool>{};
   String stamp() => clock().toUtc().toIso8601String();
   final DateTime Function() clock;
-  DemoApi({DateTime Function()? now}) : clock = now ?? DateTime.now {
+  DemoApi({DateTime Function()? now, bool examples = true})
+    : clock = now ?? DateTime.now {
+    if (!examples) return;
     const names = ['Сервелат', 'Ветчина', 'Рубленая'];
     const formulas = [
       {
@@ -285,8 +287,21 @@ class DemoApi extends ShopApi {
         'quantity': sum(plan.values, 'quantity'),
         'actualGrams': sum(plan.values, 'actualWeightGrams'),
       };
-    if (['production-plan', 'products'].contains(a.last))
-      return plan.values.toList();
+    if (a.last == 'production-plan') return plan.values.toList();
+    if (a.last == 'products')
+      return [
+        for (final p in plan.values)
+          {
+            for (final k in [
+              'name',
+              'productId',
+              'quantity',
+              'estimatedGrams',
+              'actualGrams',
+            ])
+              k: p[k],
+          },
+      ];
     final need = <int, Json>{};
     for (final row in plan.values) {
       for (final it in scale(
@@ -320,10 +335,25 @@ class DemoApi extends ShopApi {
 
   @override
   Future<dynamic> put(String path, [Json? body]) => post(path, body);
+
+  @override
+  Future<void> delete(String path) async {
+    final id = int.parse(path.split('/').last);
+    products.firstWhere((p) => p['id'] == id)['isActive'] = false;
+  }
+
   @override
   Future<dynamic> post(String path, [Json? body]) async {
     final u = Uri.parse(path), a = u.pathSegments, b = body ?? {};
     final id = a.length > 1 ? int.parse(a[1]) : 0;
+    if (a.first == 'products') {
+      if (id > 0) {
+        return products.firstWhere((p) => p['id'] == id)..addAll(b);
+      }
+      final row = {...b, 'id': products.length + 1, 'isActive': true};
+      products.add(row);
+      return row;
+    }
     if (a.first == 'recipes') {
       if (a.last == 'calculate')
         return scale(recipes.firstWhere((r) => r['id'] == id), b['grams']);

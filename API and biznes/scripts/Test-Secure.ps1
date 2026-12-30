@@ -24,7 +24,8 @@ try {
     docker build -t shop-ops-local ops
     python ops/prepare.py
     $started = $true
-    docker compose up -d --build --wait --wait-timeout 120
+    docker compose up -d --build --wait --wait-timeout 180 sausage-maxbot
+    docker compose up -d --no-build --no-deps --wait --wait-timeout 120 operations
     try { python ops/check.py } catch {
         docker compose logs --tail 60 sausage-maxbot sausage-api
         throw

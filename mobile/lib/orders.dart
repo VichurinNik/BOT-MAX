@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'ui.dart';
@@ -70,7 +71,19 @@ class _OrdersState extends State<Orders> {
     }
   }
 
+  Future<void> search() async {
+    final poolId = all ? null : widget.pool?['id'];
+    final selected = await showModalBottomSheet<Json>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => _FindOrder(widget.api, poolId, status),
+    );
+    if (mounted && selected != null) await open(selected);
+  }
+
   Future<void> open(Json o) async {
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => OrderDetails(widget.api, o['id'])),
@@ -87,8 +100,14 @@ class _OrdersState extends State<Orders> {
         child: Row(
           children: [
             Expanded(child: heading('Заказы')),
+            IconButton(
+              tooltip: 'Найти заказ',
+              onPressed: search,
+              icon: const Icon(Icons.search_rounded, color: pine),
+            ),
+            const SizedBox(width: 12),
             FilterChip(
-              label: const Text('Все сборы'),
+              label: filterText('Все сборы', all),
               selected: all,
               onSelected: (v) {
                 all = v;
@@ -99,6 +118,7 @@ class _OrdersState extends State<Orders> {
           ],
         ),
       ),
+      const SizedBox(height: 10),
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -116,10 +136,10 @@ class _OrdersState extends State<Orders> {
               'Draft',
             ])
               Padding(
-                padding: const EdgeInsets.only(right: 7),
+                padding: const EdgeInsets.only(right: 12),
                 child: ChoiceChip(
                   showCheckmark: false,
-                  label: Text(states[st] ?? 'Все'),
+                  label: filterText(states[st] ?? 'Все', status == st),
                   selected: status == st,
                   onSelected: (_) {
                     status = st;
@@ -133,10 +153,11 @@ class _OrdersState extends State<Orders> {
       ),
       Expanded(
         child: FutureBuilder(
+          key: ValueKey((status, all, page)),
           future: data,
           builder: (c, s) {
             if (s.hasError) return retry(s.error, refresh);
-            if (s.connectionState != ConnectionState.done)
+            if (!s.hasData)
               return const Center(child: CircularProgressIndicator());
             final rows = (s.data['items'] as List).cast<Json>();
             final pages = (s.data['total'] / size).ceil();
@@ -147,9 +168,32 @@ class _OrdersState extends State<Orders> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
                   if (rows.isEmpty)
-                    const Panel(
-                      child: Text(
-                        'Здесь пока нет заказов. Попробуйте другой фильтр.',
+                    Panel(
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.receipt_long_outlined,
+                            size: 38,
+                            color: muted,
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Заказов пока нет',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (status != null || page > 1)
+                            TextButton(
+                              onPressed: () {
+                                status = null;
+                                page = 1;
+                                refresh();
+                              },
+                              child: const Text('Показать все статусы'),
+                            ),
+                        ],
                       ),
                     ),
                   for (final o in rows)
@@ -173,17 +217,11 @@ class _OrdersState extends State<Orders> {
                                       ),
                                     ),
                                   ),
-                                  Flexible(
-                                    child: Text(
-                                      states[o['status']] ?? '—',
-                                      textAlign: TextAlign.right,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: o['status'] == 'PendingReview'
-                                            ? clay
-                                            : pine,
-                                        fontSize: 13,
-                                      ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: StatusTag(o['status']),
                                     ),
                                   ),
                                 ],
@@ -273,6 +311,146 @@ class _OrdersState extends State<Orders> {
       ),
     ],
   );
+}
+
+class _ContactLine extends StatefulWidget {
+  const _ContactLine(this.icon, this.value, this.label, this.placeholder);
+  final IconData icon;
+  final String? value;
+  final String label, placeholder;
+  @override
+  State<_ContactLine> createState() => _ContactLineState();
+}
+
+class _ContactLineState extends State<_ContactLine> {
+  bool copied = false;
+  @override
+  Widget build(BuildContext context) {
+    final text = widget.value?.trim() ?? '';
+    return Row(
+      children: [
+        Icon(widget.icon, size: 20, color: muted),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SelectableText(
+            text.isEmpty ? widget.placeholder : text,
+            style: const TextStyle(fontSize: 16),
+          ),
+        ),
+        if (text.isNotEmpty)
+          IconButton(
+            tooltip: copied ? 'Скопировано' : 'Скопировать ${widget.label}',
+            icon: Icon(
+              copied ? Icons.check_rounded : Icons.copy_rounded,
+              size: 20,
+              color: pine,
+            ),
+            onPressed: () async {
+              try {
+                await Clipboard.setData(ClipboardData(text: text));
+                if (!mounted) return;
+                setState(() => copied = true);
+                await Future<void>.delayed(const Duration(seconds: 2));
+                if (mounted) setState(() => copied = false);
+              } on PlatformException {
+                if (context.mounted)
+                  tell(context, 'Выделите текст и скопируйте вручную');
+              }
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _OrderAmount extends StatelessWidget {
+  const _OrderAmount(this.order);
+  final Json order;
+  @override
+  Widget build(BuildContext context) {
+    final estimate = order['finalTotal'] == null;
+    final due = order['amountDue'];
+    final amount = due ?? order['finalTotal'] ?? order['estimatedTotal'];
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            due == null ? 'Товары без доставки' : 'К оплате',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            "${estimate && amount != null ? '≈ ' : ''}${money(amount)}",
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              color: pine,
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _OrderItem extends StatelessWidget {
+  const _OrderItem(this.pool, this.line);
+  final Json pool, line;
+  @override
+  Widget build(BuildContext context) {
+    final qty = line['quantity'] ?? 0;
+    final grams = line['weightGrams'] ?? 0;
+    final actual = line['actualWeightGrams'];
+    final info = [
+      if (qty > 0) '${fmt(qty)} шт.',
+      if (grams > 0) 'на вес ${weight(grams)}',
+      'План ${weight(line['estimatedWeightGrams'])}',
+      if (actual != null) 'Факт ${weight(actual)}',
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text(
+                  itemName(pool, line),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 17,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  money(line['finalPrice'] ?? line['estimatedPrice']),
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            info.join('  ·  '),
+            style: const TextStyle(color: muted, fontSize: 15),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class OrderDetails extends StatefulWidget {
@@ -477,170 +655,348 @@ class _OrderDetailsState extends State<OrderDetails> {
             return const Center(child: CircularProgressIndicator());
           final o = s.data![0], p = s.data![1], st = o['status'];
           final lines = (o['items'] as List).cast<Json>();
+          final review = st == 'PendingReview';
           return AbsorbPointer(
             absorbing: busy,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 44),
-              children: [
-                if (busy) const LinearProgressIndicator(),
-                heading(states[st] ?? 'Заказ'),
-                Text(
-                  '${when(o['createdAt'])} · Сбор №${p['id']}',
-                  style: const TextStyle(color: muted),
-                ),
-                section('Получатель'),
-                Panel(
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                final wide =
+                    bounds.maxWidth >= 360 &&
+                    MediaQuery.textScalerOf(context).scale(16) <= 18;
+                final pinned =
+                    bounds.maxHeight >= 480 &&
+                    MediaQuery.textScalerOf(context).scale(16) <= 24;
+                final approve = FilledButton(
+                  onPressed: busy ? null : () => decide(o, true),
+                  child: const Text(
+                    'Принять в работу',
+                    textAlign: TextAlign.center,
+                  ),
+                );
+                final reject = TextButton(
+                  onPressed: busy ? null : () => decide(o, false),
+                  child: const Text(
+                    'Отклонить',
+                    style: TextStyle(color: clay, fontFamily: 'Roboto'),
+                  ),
+                );
+                final actions = Material(
+                  color: Colors.white,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        recipient(o),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _OrderAmount(o),
+                            const SizedBox(height: 10),
+                            if (wide)
+                              Row(
+                                children: [
+                                  reject,
+                                  const SizedBox(width: 10),
+                                  Expanded(child: approve),
+                                ],
+                              )
+                            else ...[
+                              approve,
+                              reject,
+                            ],
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 7),
-                      SelectableText(
-                        o['recipientPhone'] ?? 'Телефон не указан',
-                      ),
-                      const SizedBox(height: 6),
-                      SelectableText(o['deliveryAddress'] ?? 'Адрес не указан'),
-                      if (o['notes'] != null) Text(o['notes']),
                     ],
                   ),
-                ),
-                section('Состав заказа'),
-                Panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final l in lines) ...[
-                        pair(
-                          lineTitle(p, l),
-                          money(l['finalPrice'] ?? l['estimatedPrice']),
-                        ),
-                        Text(
-                          'План ${weight(l['estimatedWeightGrams'])}${l['actualWeightGrams'] == null ? "" : " · Факт ${weight(l['actualWeightGrams'])}"}',
-                          style: const TextStyle(color: muted),
-                        ),
-                        const Divider(),
-                      ],
-                      pair(
-                        'Товары',
-                        money(o['finalTotal'] ?? o['estimatedTotal']),
+                );
+                return Column(
+                  children: [
+                    if (busy) const LinearProgressIndicator(),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+                        children: [
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              StatusTag(st),
+                              Text(
+                                '${when(o['createdAt'])} · Сбор №${p['id']}',
+                                style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                          section('Состав заказа'),
+                          Panel(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final l in lines) ...[
+                                  _OrderItem(p, l),
+                                  const Divider(height: 18),
+                                ],
+                                pair(
+                                  'Товары',
+                                  money(o['finalTotal'] ?? o['estimatedTotal']),
+                                ),
+                                pair(
+                                  'Доставка',
+                                  o['deliveryFee'] == null
+                                      ? 'Уточняется'
+                                      : money(o['deliveryFee']),
+                                ),
+                                if (!review && o['amountDue'] != null) ...[
+                                  const Divider(height: 20),
+                                  _OrderAmount(o),
+                                ],
+                              ],
+                            ),
+                          ),
+                          section('Получатель'),
+                          Panel(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  recipient(o),
+                                  style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                _ContactLine(
+                                  Icons.phone_outlined,
+                                  o['recipientPhone'],
+                                  'телефон',
+                                  'Телефон не указан',
+                                ),
+                                const Divider(height: 12),
+                                _ContactLine(
+                                  Icons.place_outlined,
+                                  o['deliveryAddress'],
+                                  'адрес',
+                                  'Адрес не указан',
+                                ),
+                                if ((o['notes'] as String?)
+                                        ?.trim()
+                                        .isNotEmpty ==
+                                    true) ...[
+                                  const Divider(height: 18),
+                                  Text(
+                                    o['notes'],
+                                    style: const TextStyle(fontSize: 16),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          if (review && !pinned) actions,
+                          if (st == 'Rejected')
+                            Text(
+                              o['rejectionReason'] ?? 'Отклонено владельцем',
+                            ),
+                          if (st == 'Draft' && o['source'] == 'Manual')
+                            FilledButton(
+                              onPressed: () async {
+                                if (await ask(
+                                  c,
+                                  'Подтвердить заказ?',
+                                  'Он попадёт в план производства.',
+                                  'Подтвердить',
+                                ))
+                                  await action('confirm');
+                              },
+                              child: const Text('Подтвердить'),
+                            ),
+                          if ([
+                            'Confirmed',
+                            'InProduction',
+                            'Ready',
+                          ].contains(st))
+                            OutlinedButton.icon(
+                              onPressed: () => deliver(o),
+                              icon: const Icon(Icons.local_shipping_outlined),
+                              label: const Text('Указать доставку'),
+                            ),
+                          if (st == 'InProduction') ...[
+                            if (o['deliveryFee'] == null)
+                              const Text(
+                                'Для готовности укажите доставку. Если бесплатно, введите 0 ₽.',
+                              ),
+                            OutlinedButton(
+                              onPressed: () => weigh(p, lines),
+                              child: const Text('Ввести фактический вес'),
+                            ),
+                            FilledButton(
+                              onPressed:
+                                  o['finalTotal'] == null ||
+                                      o['amountDue'] == null
+                                  ? null
+                                  : () async {
+                                      if (await ask(
+                                        c,
+                                        'Заказ готов?',
+                                        'Покупатель получит сообщение о готовности.',
+                                        'Готов',
+                                      ))
+                                        await action('ready');
+                                    },
+                              child: const Text('Отметить готовым'),
+                            ),
+                          ],
+                          if (st == 'Ready')
+                            p['status'] == 'Ready'
+                                ? FilledButton(
+                                    onPressed: () async {
+                                      if (await ask(
+                                        c,
+                                        'Заказ передан?',
+                                        'Убедитесь, что покупатель получил заказ.',
+                                        'Выдан',
+                                      ))
+                                        await action('deliver');
+                                    },
+                                    child: const Text('Отметить выданным'),
+                                  )
+                                : const Text(
+                                    'Сначала отметьте готовность всей партии.',
+                                  ),
+                          if (st == 'Confirmed')
+                            TextButton(
+                              onPressed: () async {
+                                final r = await form(
+                                  'Отменить заказ?',
+                                  ['Причина отмены'],
+                                  [''],
+                                );
+                                if (r != null)
+                                  await action(
+                                    'cancel?updatedAt=${Uri.encodeQueryComponent(o["updatedAt"])}&reason=${Uri.encodeQueryComponent(r.first)}',
+                                  );
+                              },
+                              child: const Text(
+                                'Отменить заказ',
+                                style: TextStyle(color: clay),
+                              ),
+                            ),
+                        ],
                       ),
-                      pair(
-                        'Доставка',
-                        o['deliveryFee'] == null
-                            ? 'Уточняется'
-                            : money(o['deliveryFee']),
-                      ),
-                      if (o['amountDue'] != null)
-                        pair(
-                          o['finalTotal'] == null ? 'К оплате ≈' : 'К оплате',
-                          money(o['amountDue']),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                if (st == 'PendingReview') ...[
-                  FilledButton(
-                    onPressed: () => decide(o, true),
-                    child: const Text('Принять в работу'),
-                  ),
-                  TextButton(
-                    onPressed: () => decide(o, false),
-                    child: const Text(
-                      'Отклонить',
-                      style: TextStyle(color: clay),
                     ),
-                  ),
-                ],
-                if (st == 'Rejected')
-                  Text(o['rejectionReason'] ?? 'Отклонено владельцем'),
-                if (st == 'Draft' && o['source'] == 'Manual')
-                  FilledButton(
-                    onPressed: () async {
-                      if (await ask(
-                        c,
-                        'Подтвердить заказ?',
-                        'Он попадёт в план производства.',
-                        'Подтвердить',
-                      ))
-                        await action('confirm');
-                    },
-                    child: const Text('Подтвердить'),
-                  ),
-                if (['Confirmed', 'InProduction', 'Ready'].contains(st))
-                  OutlinedButton.icon(
-                    onPressed: () => deliver(o),
-                    icon: const Icon(Icons.local_shipping_outlined),
-                    label: const Text('Указать доставку'),
-                  ),
-                if (st == 'InProduction') ...[
-                  if (o['deliveryFee'] == null)
-                    const Text(
-                      'Для готовности укажите доставку. Если бесплатно, введите 0 ₽.',
-                    ),
-                  OutlinedButton(
-                    onPressed: () => weigh(p, lines),
-                    child: const Text('Ввести фактический вес'),
-                  ),
-                  FilledButton(
-                    onPressed: o['finalTotal'] == null || o['amountDue'] == null
-                        ? null
-                        : () async {
-                            if (await ask(
-                              c,
-                              'Заказ готов?',
-                              'Покупатель получит сообщение о готовности.',
-                              'Готов',
-                            ))
-                              await action('ready');
-                          },
-                    child: const Text('Отметить готовым'),
-                  ),
-                ],
-                if (st == 'Ready')
-                  p['status'] == 'Ready'
-                      ? FilledButton(
-                          onPressed: () async {
-                            if (await ask(
-                              c,
-                              'Заказ передан?',
-                              'Убедитесь, что покупатель получил заказ.',
-                              'Выдан',
-                            ))
-                              await action('deliver');
-                          },
-                          child: const Text('Отметить выданным'),
-                        )
-                      : const Text('Сначала отметьте готовность всей партии.'),
-                if (st == 'Confirmed')
-                  TextButton(
-                    onPressed: () async {
-                      final r = await form(
-                        'Отменить заказ?',
-                        ['Причина отмены'],
-                        [''],
-                      );
-                      if (r != null)
-                        await action(
-                          'cancel?updatedAt=${Uri.encodeQueryComponent(o["updatedAt"])}&reason=${Uri.encodeQueryComponent(r.first)}',
-                        );
-                    },
-                    child: const Text(
-                      'Отменить заказ',
-                      style: TextStyle(color: clay),
-                    ),
-                  ),
-              ],
+                    if (review && pinned) actions,
+                  ],
+                );
+              },
             ),
           );
         },
       ),
+    ),
+  );
+}
+
+/// Ищем на телефоне только в пределах выбранного сбора и статуса.
+/// Текст запроса с именем или номером телефона не попадает в URL.
+class _FindOrder extends StatefulWidget {
+  const _FindOrder(this.api, this.poolId, this.status);
+  final ShopApi api;
+  final int? poolId;
+  final String? status;
+  @override
+  State<_FindOrder> createState() => _FindOrderState();
+}
+
+class _FindOrderState extends State<_FindOrder> {
+  String query = '';
+  late Future<List<Json>> rows = load();
+  Future<List<Json>> load() => widget.api.all(
+    'orders?sort=review${widget.poolId == null ? '' : '&poolId=${widget.poolId}'}${widget.status == null ? '' : '&status=${widget.status}'}',
+  );
+  bool matches(Json o) {
+    final digits = query.replaceAll(RegExp(r'[^0-9]'), '');
+    final phone = (o['recipientPhone'] as String? ?? '').replaceAll(
+      RegExp(r'[^0-9]'),
+      '',
+    );
+    return recipient(o).toLowerCase().contains(query) ||
+        '№${o['id']}'.contains(query) ||
+        (digits.isNotEmpty &&
+            !query.contains(RegExp(r'[а-яёa-z№]')) &&
+            phone.contains(digits));
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: Column(
+      children: [
+        ListTile(
+          title: const Text(
+            'Поиск заказов',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+          ),
+          subtitle: Text(
+            "${widget.poolId == null ? 'Все сборы' : 'Сбор №${widget.poolId}'} · ${states[widget.status] ?? 'Все статусы'}",
+          ),
+          trailing: IconButton(
+            tooltip: 'Закрыть поиск',
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: TextField(
+            autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(
+              hintText: 'Имя, телефон или № заказа',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<Json>>(
+            future: rows,
+            builder: (c, s) {
+              if (s.hasError)
+                return retry(s.error, () => setState(() => rows = load()));
+              if (!s.hasData)
+                return const Center(child: CircularProgressIndicator());
+              final result = s.data!.where(matches).toList();
+              if (result.isEmpty)
+                return const Center(child: Text('Заказы не найдены'));
+              return ListView.builder(
+                key: ValueKey(query),
+                itemCount: result.length,
+                itemBuilder: (c, i) {
+                  final o = result[i];
+                  return ListTile(
+                    title: Text(recipient(o)),
+                    subtitle: Text("№${o['id']} · ${when(o['createdAt'])}"),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.pop(context, o),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
     ),
   );
 }

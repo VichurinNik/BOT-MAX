@@ -31,8 +31,8 @@ services:
     environment:
       ConnectionStrings__Shop: "Host=sausage-postgres;Database=sausage;Username=shop"
       DatabasePassword: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      CatalogFile: /app/catalog/syzran.json
-      RecipeFile: /app/catalog/recipes.json
+      CatalogFile: "${SHOP_CATALOG_FILE:-}"
+      RecipeFile: "${SHOP_RECIPE_FILE:-}"
       RuntimePassword: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
       Owner__Password: ${OWNER_PASSWORD:-}
       EphemeralKeys: "true"

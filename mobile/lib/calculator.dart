@@ -64,9 +64,11 @@ class _PortionsState extends State<_Portions> {
     });
   }
 
-  void step(int delta) {
-    count.text = '${pieces + delta}';
-    change(pieces + delta);
+  void step(int delta) => select(pieces + delta);
+  void select(int n) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    count.text = '$n';
+    change(n);
   }
 
   @override
@@ -74,49 +76,101 @@ class _PortionsState extends State<_Portions> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Panel(
-        color: mint,
+        padding: const EdgeInsets.all(14),
         child: Column(
           children: [
+            const Text(
+              'Количество, шт.',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 IconButton.filled(
+                  style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
                   tooltip: 'Убрать штуку',
                   onPressed: pieces > 1 ? () => step(-1) : null,
                   icon: const Icon(Icons.remove),
                 ),
                 Expanded(
-                  child: TextField(
-                    controller: count,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      color: pine,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: TextField(
+                      onTap: () => count.selection = TextSelection(
+                        baseOffset: 0,
+                        extentOffset: count.text.length,
+                      ),
+                      controller: count,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        color: pine,
+                      ),
+                      decoration: const InputDecoration(
+                        fillColor: paper,
+                        contentPadding: EdgeInsets.zero,
+                        floatingLabelAlignment: FloatingLabelAlignment.center,
+                        border: InputBorder.none,
+                      ),
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(9),
+                      ],
+                      onChanged: (s) => change(int.tryParse(s) ?? 0),
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'Штук',
-                      floatingLabelAlignment: FloatingLabelAlignment.center,
-                      border: InputBorder.none,
-                    ),
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(9),
-                    ],
-                    onChanged: (s) => change(int.tryParse(s) ?? 0),
                   ),
                 ),
                 IconButton.filled(
+                  style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
                   tooltip: 'Добавить штуку',
                   onPressed: pieces < 999999999 ? () => step(1) : null,
                   icon: const Icon(Icons.add),
                 ),
               ],
             ),
-            const Divider(),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final n in const [1, 5, 10, 20])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          padding: EdgeInsets.zero,
+                          backgroundColor: pieces == n ? pine : paper,
+                          foregroundColor: pieces == n ? Colors.white : pine,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => select(n),
+                        child: Text(
+                          '$n',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
             pair('Вес штуки', weight(widget.grams)),
             if (valid)
-              pair('Общий выход', weight(output))
+              Panel(
+                color: mint,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: pair('Общий выход', weight(output)),
+              )
             else
               Text(
                 pieces == 0
@@ -138,11 +192,13 @@ class _PortionsState extends State<_Portions> {
             return Panel(
               child: Column(
                 children: [
-                  for (final row in s.data as List)
+                  for (final (i, row) in (s.data as List).indexed) ...[
+                    if (i > 0) const Divider(height: 10),
                     pair(
                       row['name'],
                       '${fmt(row['quantity'])} ${unit(row['unit'])}',
                     ),
+                  ],
                 ],
               ),
             );

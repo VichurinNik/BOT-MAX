@@ -33,8 +33,8 @@ services:
     environment:
       SecureMode: "true"
       AdminJob: "true"
-      CatalogFile: /app/catalog/syzran.json
-      RecipeFile: /app/catalog/recipes.json
+      CatalogFile: "${SHOP_CATALOG_FILE:-}"
+      RecipeFile: "${SHOP_RECIPE_FILE:-}"
       EphemeralKeys: "true"
       HOME: /tmp
       ConnectionStrings__Shop: "Host=sausage-postgres;Database=sausage;Username=shop"
@@ -100,16 +100,18 @@ services:
     image: shop-ops-local
     command: [monitor]
     restart: unless-stopped
+    environment:
+      BACKUP_INTERVAL_SECONDS: "${BACKUP_INTERVAL_SECONDS:-3600}"
     networks: [db, monitor]
     depends_on:
-      sausage-maxbot: {condition: service_healthy}
-      sausage-api: {condition: service_healthy}
+      sausage-migrate: {condition: service_completed_successfully}
     volumes:
       - "${SHOP_HOME}/backups:/backups"
       - "${SHOP_HOME}/alerts:/alerts"
     secrets: [backup,recipient,tls.crt]
     healthcheck:
       test: ["CMD","sh","/opt/worker.sh","check"]
+      start_period: 90s
       interval: 8s
       timeout: 4s
       retries: 5

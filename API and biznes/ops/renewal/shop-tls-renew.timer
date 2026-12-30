@@ -1,0 +1,10 @@
+[Unit]
+Description=Check internal Sausage Shop TLS every day
+
+[Timer]
+OnCalendar=*-*-* 00:40:00 UTC
+Persistent=true
+Unit=shop-tls-renew.service
+
+[Install]
+WantedBy=timers.target

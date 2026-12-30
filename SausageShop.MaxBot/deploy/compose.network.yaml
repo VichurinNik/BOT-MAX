@@ -1,0 +1,8 @@
+# Use with compose.secure.yaml and compose.private.yaml, without compose.test.yaml.
+services:
+  sausage-maxbot:
+    image: shop-max-network:1.0
+    pull_policy: never
+    environment:
+      MAX_TLS12_ONLY: "true"
+      MAX_IPV4_FAILOVER: "true"

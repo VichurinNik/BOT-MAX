@@ -18,6 +18,7 @@ abstract class ShopApi {
   Future<dynamic> get(String path);
   Future<dynamic> post(String path, [Json? body]);
   Future<dynamic> put(String path, [Json? body]);
+  Future<void> delete(String path);
   Future<void> logout();
   bool get isDemo;
 
@@ -241,6 +242,11 @@ class RealApi extends ShopApi {
       _request('POST', path, body);
   @override
   Future<dynamic> put(String path, [Json? body]) => _request('PUT', path, body);
+
+  @override
+  Future<void> delete(String path) async {
+    await _request('DELETE', path, null);
+  }
 
   @override
   Future<void> logout() async {

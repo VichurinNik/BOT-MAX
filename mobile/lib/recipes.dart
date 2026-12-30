@@ -67,6 +67,34 @@ class _RecipeBrowserState extends State<RecipeBrowser> {
     ],
     onChanged: select,
   );
+
+  Future<void> editProduct([Json? product]) async {
+    final id = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(builder: (_) => _ProductEditor(widget.api, product)),
+    );
+    if (!mounted || id == null) return;
+    productId = id;
+    await refresh();
+  }
+
+  Future<void> archiveProduct(Json product) async {
+    if (!await ask(
+          context,
+          'Убрать товар из каталога?',
+          '«${product['name']}» исчезнет из списка активных товаров. История сохранится.',
+          'В архив',
+        ) ||
+        !mounted)
+      return;
+    try {
+      await widget.api.delete('products/${product['id']}');
+      if (mounted) await refresh();
+    } catch (e) {
+      if (mounted) tell(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: catalog,
@@ -92,6 +120,90 @@ class _RecipeBrowserState extends State<RecipeBrowser> {
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 100),
           children: [
             heading(widget.title),
+            if (widget.withIngredients) ...[
+              FilledButton.icon(
+                onPressed: () => editProduct(),
+                icon: const Icon(Icons.add),
+                label: const Text('Добавить товар'),
+              ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (product != null)
+                    TextButton(
+                      onPressed: () => editProduct(product),
+                      child: const Text('Изменить товар'),
+                    ),
+                  if (product != null)
+                    TextButton(
+                      onPressed: () => archiveProduct(product),
+                      child: const Text('В архив'),
+                    ),
+                  TextButton(
+                    child: const Text('Все рецепты'),
+                    onPressed: () async {
+                      final rows = <(Json, Json?)>[];
+                      for (final p in products) {
+                        final versions =
+                            s.data![1]
+                                .where((r) => r['productId'] == p['id'])
+                                .toList()
+                              ..sort(
+                                (a, b) => b['version'].compareTo(a['version']),
+                              );
+                        if (versions.isEmpty) rows.add((p, null));
+                        for (final r in versions) {
+                          rows.add((p, r));
+                        }
+                      }
+                      final row = await Navigator.push<(Json, Json?)>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (page) => Scaffold(
+                            appBar: AppBar(title: const Text('Все рецепты')),
+                            body: rows.isEmpty
+                                ? const Center(child: Text('Пока нет товаров'))
+                                : ListView.builder(
+                                    itemCount: rows.length,
+                                    itemBuilder: (_, index) {
+                                      final (p, r) = rows[index];
+                                      return ListTile(
+                                        title: Text(p['name']),
+                                        subtitle: Text(
+                                          r == null
+                                              ? 'Создать первый рецепт'
+                                              : "${r['name']} · версия ${r['version']} · ${r['isActive'] == true ? 'действует' : 'неактивна'}",
+                                        ),
+                                        trailing: const Icon(
+                                          Icons.chevron_right,
+                                        ),
+                                        onTap: () =>
+                                            Navigator.pop(page, rows[index]),
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ),
+                      );
+                      if (!context.mounted || row == null) return;
+                      setState(() {
+                        productId = row.$1['id'];
+                        recipeId = row.$2?['id'];
+                      });
+                      final changed = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              _Editor(widget.api, row.$1, row.$2, s.data![2]),
+                        ),
+                      );
+                      if (mounted && changed == true) await refresh();
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
             if (product == null)
               const Text('Нет активных товаров.')
             else ...[
@@ -158,6 +270,145 @@ class _RecipeBrowserState extends State<RecipeBrowser> {
   );
 }
 
+class _ProductEditor extends StatefulWidget {
+  const _ProductEditor(this.api, this.product);
+  final ShopApi api;
+  final Json? product;
+  @override
+  State<_ProductEditor> createState() => _ProductEditorState();
+}
+
+class _ProductEditorState extends State<_ProductEditor> {
+  final form = GlobalKey<FormState>();
+  late bool perPiece =
+      widget.product == null || widget.product?['pricePerPiece'] != null;
+  late final fields = <String, TextEditingController>{
+    for (final key in [
+      'name',
+      'pricePerKg',
+      'pricePerPiece',
+      'estimatedUnitWeightGrams',
+      'description',
+    ])
+      key: TextEditingController(text: widget.product?[key]?.toString() ?? ''),
+  };
+  bool busy = false;
+
+  @override
+  void dispose() {
+    for (final controller in fields.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  String value(String key) => fields[key]!.text.trim();
+  num? number(String key) => num.tryParse(value(key).replaceAll(',', '.'));
+
+  Future<void> save() async {
+    if (busy || !form.currentState!.validate()) return;
+    setState(() => busy = true);
+    final id = widget.product?['id'];
+    final body = <String, dynamic>{
+      'name': value('name'),
+      'pricePerKg': perPiece ? null : number('pricePerKg'),
+      'pricePerPiece': perPiece ? number('pricePerPiece') : null,
+      'estimatedUnitWeightGrams': number('estimatedUnitWeightGrams'),
+      'description': value('description'),
+      'aliases': widget.product?['aliases'],
+      'categoryId': widget.product?['categoryId'],
+      'imageUrl': widget.product?['imageUrl'],
+    };
+    try {
+      final result = id == null
+          ? await widget.api.post('products', body)
+          : await widget.api.put('products/$id', body);
+      if (mounted) Navigator.pop(context, result['id'] as int);
+    } catch (e) {
+      if (!mounted) return;
+      tell(context, e);
+      setState(() => busy = false);
+    }
+  }
+
+  Widget field(
+    String key,
+    String label, {
+    bool decimal = false,
+    bool optional = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        key: ValueKey(key),
+        enabled: !busy,
+        controller: fields[key],
+        keyboardType: decimal
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
+        decoration: InputDecoration(labelText: label),
+        validator: (_) {
+          if (value(key).isEmpty) return optional ? null : 'Заполните поле';
+          if (!decimal) return null;
+          final n = number(key);
+          if (n == null || !n.isFinite || n <= 0 || n > 100000000)
+            return 'Укажите число больше нуля';
+          if (key.startsWith('price') &&
+              !RegExp(r'^\d+([.,]\d{1,2})?$').hasMatch(value(key))) {
+            return 'Укажите цену с точностью до копейки';
+          }
+          return null;
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(widget.product == null ? 'Новый товар' : 'Изменить товар'),
+    ),
+    body: Form(
+      key: form,
+      child: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          field('name', 'Название'),
+          DropdownButtonFormField<bool>(
+            initialValue: perPiece,
+            decoration: const InputDecoration(
+              labelText: 'Как рассчитывается цена',
+            ),
+            items: const [
+              DropdownMenuItem(value: false, child: Text('За килограмм')),
+              DropdownMenuItem(value: true, child: Text('За штуку')),
+            ],
+            onChanged: busy
+                ? null
+                : (value) => setState(() => perPiece = value!),
+          ),
+          const SizedBox(height: 12),
+          field(
+            perPiece ? 'pricePerPiece' : 'pricePerKg',
+            perPiece ? 'Цена за штуку, ₽' : 'Цена за кг, ₽',
+            decimal: true,
+          ),
+          field(
+            'estimatedUnitWeightGrams',
+            'Примерный вес штуки, г',
+            decimal: true,
+          ),
+          field('description', 'Описание', optional: true),
+          FilledButton(
+            onPressed: busy ? null : save,
+            child: Text(busy ? 'Сохранение…' : 'Сохранить товар'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class Recipes extends StatelessWidget {
   const Recipes(this.api, {super.key});
   final ShopApi api;
@@ -218,6 +469,7 @@ class Recipes extends StatelessWidget {
               icon: const Icon(Icons.edit_outlined),
               label: const Text('Изменить рецепт'),
             ),
+            const SizedBox(height: 12),
           ],
           OutlinedButton.icon(
             onPressed: () => edit(null),

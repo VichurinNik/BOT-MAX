@@ -77,6 +77,35 @@ async def test_no_concurrent_transport(monkeypatch):
             pytest.fail()
 
 
+@pytest.mark.parametrize(
+    "mode,outbox,expected", [("mock", False, 200), ("polling", True, 503), ("webhook", False, 200)]
+)
+async def test_ready_distinguishes_disabled_jobs_from_live_ones(
+    monkeypatch, mode, outbox, expected
+):
+    cfg = settings(
+        bot_mode=mode, max_bot_token="" if mode == "mock" else "temporary", outbox_enabled=outbox
+    )
+    monkeypatch.setattr(MaxClient, "me", AsyncMock(return_value={}))
+    monkeypatch.setattr(MaxClient, "subscriptions", AsyncMock(return_value={"subscriptions": []}))
+    monkeypatch.setattr(Runtime, "worker", AsyncMock())
+    app = create(cfg)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c,
+    ):
+        service = app.state.service
+        service.backend.ready = AsyncMock(return_value=True)
+        result = await c.get("/health/ready")
+        assert result.status_code == expected
+        assert result.json().get("mode") == mode
+        assert result.json()["outboxEnabled"] is outbox
+        assert result.json()["pollingEnabled"] is (mode == "polling")
+        if mode == "polling":
+            service.last_poll = service.last_claim = datetime.now(UTC).timestamp()
+            assert (await c.get("/health/ready")).status_code == 200
+
+
 async def test_webhook_limits():
     cfg = settings(outbox_enabled=False)
     app = create(cfg)

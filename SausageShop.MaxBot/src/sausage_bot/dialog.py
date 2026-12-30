@@ -539,7 +539,7 @@ class Dialog:
                 text = "Изменения отменены. Исходный заказ сохранён."
             elif order["status"] == "PendingReview":
                 text = (
-                    f"Заказ №{order['orderId']} · На рассмотрении. Сообщим решение в личном чате."
+                    f"Заказ №{order['orderId']} · На рассмотрении"
                 )
             elif order["status"] == "Confirmed":
                 text = f"Заказ №{order['orderId']} принят. Сообщим о готовности."

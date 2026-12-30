@@ -5,7 +5,6 @@ import hmac
 import json
 import logging
 import secrets
-import ssl
 import time
 from collections import deque
 from collections.abc import AsyncIterator
@@ -20,6 +19,7 @@ from fastapi.responses import JSONResponse
 from .clients import ApiError, BackendClient, MaxClient
 from .config import Settings, load
 from .dialog import Dialog
+from .network import transport
 from .runtime import Runtime
 
 log = logging.getLogger("sausage.server")
@@ -55,9 +55,6 @@ def create(cfg: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         mock = cfg.bot_mode == "mock"
-        ctx = ssl.create_default_context()
-        if cfg.max_ca_file:
-            ctx.load_verify_locations(cafile=str(cfg.max_ca_file))
         async with (
             httpx.AsyncClient(
                 base_url=cfg.backend_base_url, trust_env=False, timeout=cfg.http_timeout
@@ -65,8 +62,7 @@ def create(cfg: Settings) -> FastAPI:
             httpx.AsyncClient(
                 base_url="https://max.invalid" if mock else "https://platform-api2.max.ru",
                 trust_env=False,
-                verify=ctx,
-                transport=simulator(cfg.mock_capture) if mock else None,
+                transport=simulator(cfg.mock_capture) if mock else transport(cfg),
                 timeout=cfg.http_timeout,
             ) as external,
         ):
@@ -124,6 +120,9 @@ def create(cfg: Settings) -> FastAPI:
         return JSONResponse(
             {
                 "backend": ok,
+                "mode": cfg.bot_mode,
+                "outboxEnabled": cfg.outbox_enabled,
+                "pollingEnabled": cfg.bot_mode == "polling",
                 "outbox": worker,
                 "polling": polling,
                 "errors": service.errors,

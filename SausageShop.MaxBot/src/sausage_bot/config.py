@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     tls_cert: Path | None = None
     tls_key: Path | None = None
     max_ca_file: Path | None = None
+    max_tls12_only: bool = False
+    max_ipv4_failover: bool = False
     state_dir: Path = Path("state")
     mock_capture: bool = False
 

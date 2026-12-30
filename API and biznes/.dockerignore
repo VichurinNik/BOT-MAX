@@ -17,3 +17,10 @@ appsettings.*.json
 **/http-client.env.json
 
 .venv
+ops/
+scripts/
+**/backups
+**/*.dump*
+**/*.age
+**/*.agekey
+**/__pycache__

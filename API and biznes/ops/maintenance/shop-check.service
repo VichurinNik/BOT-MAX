@@ -1,0 +1,14 @@
+[Unit]
+Description=Read-only Sausage Shop health and backup checks
+After=docker.service caddy.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /opt/sausage-shop/shop-maintenance-1.0/check.py ${SHOP_DOMAIN}
+EnvironmentFile=/etc/sausage-shop-check.conf
+TimeoutStartSec=90
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+InaccessiblePaths=-/opt/sausage-secrets/restore.agekey -/opt/sausage-secrets/max-token -/opt/sausage-secrets/owner -/opt/sausage-secrets/totp

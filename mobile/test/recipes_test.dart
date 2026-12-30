@@ -21,6 +21,34 @@ Future<void> click(WidgetTester t, Finder target) async {
 }
 
 void main() {
+  testWidgets('Из общего списка открывается рецепт выбранного товара', (
+    t,
+  ) async {
+    final api = DemoApi();
+    await page(t, Recipes(api));
+    await click(t, find.text('Все рецепты'));
+    await click(t, find.widgetWithText(ListTile, 'Ветчина'));
+    expect(find.text('Добавить ингредиент'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Ветчина'), findsOneWidget);
+  });
+  testWidgets('В пустом каталоге владелец создаёт первый товар', (t) async {
+    final api = DemoApi(examples: false);
+    await page(t, Recipes(api));
+    expect(find.text('Нет активных товаров.'), findsOneWidget);
+    await click(t, find.text('Добавить товар'));
+    await t.enterText(find.byKey(const ValueKey('name')), 'Моя колбаса');
+    await t.enterText(find.byKey(const ValueKey('pricePerPiece')), '320,50');
+    await t.enterText(
+      find.byKey(const ValueKey('estimatedUnitWeightGrams')),
+      '480',
+    );
+    await click(t, find.text('Сохранить товар'));
+    expect(api.products.single['pricePerPiece'], 320.5);
+    expect(api.products.single['estimatedUnitWeightGrams'], 480);
+    expect(api.recipes, isEmpty);
+    expect(find.text('Создать рецепт'), findsOneWidget);
+  });
+
   test('opening a draft snapshots the current active recipe', () async {
     final api = DemoApi();
     api.pools.first['status'] = 'Closed';

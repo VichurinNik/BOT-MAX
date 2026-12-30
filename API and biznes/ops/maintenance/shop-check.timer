@@ -1,0 +1,10 @@
+[Unit]
+Description=Verify Sausage Shop once per hour
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+Unit=shop-check.service
+
+[Install]
+WantedBy=timers.target
