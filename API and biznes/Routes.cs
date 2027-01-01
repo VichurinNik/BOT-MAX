@@ -118,6 +118,12 @@ public static partial class Routes
             await s.Archive<Recipe>(id, ct);
             return Results.NoContent();
         });
+        api.MapDelete("/recipes/{id:long}/permanent", async (
+            long id, ShopService s, CancellationToken ct) =>
+        {
+            await s.DeleteRecipe(id, ct);
+            return Results.NoContent();
+        });
         api.MapGet(
             "/order-pools",
             (ShopService s, int? page, int? size, string? q, string? sort, CancellationToken ct) =>
@@ -134,6 +140,22 @@ public static partial class Routes
             (long id, PoolInput input, ShopService s, CancellationToken ct) =>
                 s.EditPool(id, input, ct)
         );
+        api.MapDelete(
+            "/order-pools/{id:long}",
+            async (long id, ShopService s, CancellationToken ct) =>
+            {
+                await s.PurgePool(id, removePool: true, ct);
+                return Results.NoContent();
+            }
+        );
+        api.MapDelete(
+            "/order-pools/{id:long}/data",
+            async (long id, ShopService s, CancellationToken ct) =>
+            {
+                await s.PurgePool(id, removePool: false, ct);
+                return Results.NoContent();
+            }
+        );
         api.MapGet(
             "/orders",
             (
@@ -145,7 +167,8 @@ public static partial class Routes
                 CancellationToken ct,
                 long? customerId,
                 long? poolId,
-                string? status
+                string? status,
+                bool? includeDrafts
             ) =>
                 s.Browse<Order, OrderView>(
                     OrderView.From,
@@ -156,7 +179,8 @@ public static partial class Routes
                     ct,
                     customerId,
                     poolId,
-                    status
+                    status,
+                    includeDrafts ?? true
                 )
         );
         api.MapPost(

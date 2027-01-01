@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:masterskaya/calculator.dart';
 import 'package:masterskaya/demo.dart';
+import 'package:masterskaya/main.dart';
 import 'package:masterskaya/production.dart';
 import 'package:masterskaya/recipes.dart';
 
@@ -26,11 +27,71 @@ void main() {
   ) async {
     final api = DemoApi();
     await page(t, Recipes(api));
-    await click(t, find.text('Все рецепты'));
+    expect(find.text('Добавить товар'), findsOneWidget);
+    expect(find.text('Все рецепты'), findsNothing);
+    expect(find.text('Изменить товар'), findsNothing);
+    expect(find.text('В архив'), findsNothing);
     await click(t, find.widgetWithText(ListTile, 'Ветчина'));
     expect(find.text('Добавить ингредиент'), findsOneWidget);
     expect(find.widgetWithText(AppBar, 'Ветчина'), findsOneWidget);
   });
+  testWidgets('Отмена сохраняет рецепт, подтверждение удаляет его из списка', (
+    t,
+  ) async {
+    final api = DemoApi();
+    final created = await api.post('recipes', {
+      ...api.recipes.first,
+      'name': 'Пробный рецепт',
+    });
+    await page(t, Recipes(api));
+    await click(t, find.text('Пробный рецепт'));
+    await click(t, find.byTooltip('Удалить рецепт'));
+    await click(t, find.text('Назад'));
+    expect(api.recipes.any((r) => r['id'] == created['id']), isTrue);
+
+    await click(t, find.byTooltip('Удалить рецепт'));
+    await click(t, find.widgetWithText(FilledButton, 'Удалить'));
+    expect(api.recipes.any((r) => r['id'] == created['id']), isFalse);
+    expect(find.text('Пробный рецепт'), findsNothing);
+    expect(api.pools.first['products'][0]['recipeId'], 1);
+  });
+
+  testWidgets('Рецепт, используемый в сборе, защищён от удаления', (t) async {
+    final api = DemoApi();
+    await page(t, Recipes(api));
+    await click(t, find.widgetWithText(ListTile, 'Сервелат'));
+    await click(t, find.byTooltip('Удалить рецепт'));
+    await click(t, find.widgetWithText(FilledButton, 'Удалить'));
+    expect(find.textContaining('Рецепт используется в сборе'), findsOneWidget);
+    expect(api.recipes.any((r) => r['id'] == 1), isTrue);
+  });
+
+  testWidgets('В заказах можно очистить данные и отдельно удалить сбор', (
+    t,
+  ) async {
+    final api = DemoApi();
+    final pool = api.pools.single;
+    pool['status'] = 'Closed';
+    api.orders.first['status'] = 'Draft';
+    api.bought['1/1'] = true;
+    await page(t, Workshop(initial: api));
+    await click(t, find.widgetWithText(NavigationDestination, 'Заказы'));
+    expect(find.text('Черновик'), findsNothing);
+    await click(t, find.byTooltip('Управление сбором'));
+    await click(t, find.text('Очистить данные сбора'));
+    await click(t, find.widgetWithText(FilledButton, 'Очистить данные'));
+    expect(api.pools, [pool]);
+    expect(api.orders, isEmpty);
+    expect(api.bought, isEmpty);
+
+    await click(t, find.byTooltip('Управление сбором'));
+    await click(t, find.text('Удалить сбор'));
+    await click(t, find.widgetWithText(FilledButton, 'Удалить сбор'));
+    expect(api.pools, isEmpty);
+    expect(api.products, isNotEmpty);
+    expect(api.recipes, isNotEmpty);
+  });
+
   testWidgets('В пустом каталоге владелец создаёт первый товар', (t) async {
     final api = DemoApi(examples: false);
     await page(t, Recipes(api));
@@ -97,7 +158,7 @@ void main() {
     final api = DemoApi();
     final original = api.recipes.first.toString();
     await page(t, Recipes(api));
-    await click(t, find.text('Изменить рецепт'));
+    await click(t, find.widgetWithText(ListTile, 'Сервелат'));
     await t.enterText(find.widgetWithText(TextFormField, 'Выход, г'), '502,5');
     await t.pumpAndSettle();
     await click(t, find.text('Сохранить новую версию'));
@@ -113,7 +174,7 @@ void main() {
     expect(find.textContaining('корзин'), findsOneWidget);
     expect(api.pools.first['status'], 'Open');
   });
-  testWidgets('Расчёт учитывает выбранную версию и её выход', (t) async {
+  testWidgets('Расчёт автоматически использует действующий рецепт', (t) async {
     final api = DemoApi();
     await api.post('recipes', {
       ...api.recipes.first,
@@ -122,12 +183,11 @@ void main() {
     });
     await page(t, Calculator(api));
     expect(find.text('0,25 кг'), findsOneWidget);
-    await click(t, find.textContaining('Версия 2'));
-    await click(t, find.textContaining('Версия 1').last);
-    expect(find.text('0,5 кг'), findsOneWidget);
+    expect(find.textContaining('Версия'), findsNothing);
     await t.enterText(find.byType(TextField), '3');
     await t.pumpAndSettle();
-    expect(find.text('1,5 кг'), findsNWidgets(2));
+    expect(find.text('1,5 кг'), findsOneWidget);
+    expect(find.text('0,75 кг'), findsOneWidget);
   });
   testWidgets('Отметки сохраняются для закрытого сбора', (t) async {
     final api = DemoApi();

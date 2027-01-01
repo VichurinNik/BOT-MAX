@@ -13,6 +13,7 @@ class DemoApi extends ShopApi {
       pools = <Json>[],
       orders = <Json>[];
   final bought = <String, bool>{};
+  int nextPoolId = 1;
   String stamp() => clock().toUtc().toIso8601String();
   final DateTime Function() clock;
   DemoApi({DateTime Function()? now, bool examples = true})
@@ -88,7 +89,7 @@ class DemoApi extends ShopApi {
       });
     }
     pools.add({
-      'id': 1,
+      'id': nextPoolId++,
       'name': 'Ближайшая партия',
       'status': 'Open',
       'products': [
@@ -189,6 +190,8 @@ class DemoApi extends ShopApi {
             .where(
               (x) =>
                   (pid == null || pid == x['poolId']) &&
+                  (params['includeDrafts'] != 'false' ||
+                      x['status'] != 'Draft') &&
                   (params['status'] == null || x['status'] == params['status']),
             )
             .toList();
@@ -338,7 +341,38 @@ class DemoApi extends ShopApi {
 
   @override
   Future<void> delete(String path) async {
-    final id = int.parse(path.split('/').last);
+    final segments = Uri.parse(path).pathSegments;
+    final id = int.parse(segments[1]);
+    if (segments.first == 'order-pools') {
+      final pool = pools.where((p) => p['id'] == id).firstOrNull;
+      final clear = segments.last == 'data';
+      if (pool == null) return;
+      if (clear && pool['status'] == 'Open') {
+        throw const ApiError(
+          'Сначала закройте сбор, чтобы очистить его данные.',
+        );
+      }
+      orders.removeWhere((o) => o['poolId'] == id);
+      bought.removeWhere((key, _) => key.startsWith('$id/'));
+      if (!clear) pools.remove(pool);
+      return;
+    }
+    if (segments.first == 'recipes' && segments.last == 'permanent') {
+      if (pools.any(
+        (pool) =>
+            (pool['products'] as List).any((offer) => offer['recipeId'] == id),
+      )) {
+        throw const ApiError(
+          'Рецепт используется в сборе и нужен для его расчётов.',
+        );
+      }
+      recipes.removeWhere((recipe) => recipe['id'] == id);
+      return;
+    }
+    if (segments.first == 'recipes') {
+      recipes.firstWhere((r) => r['id'] == id)['isActive'] = false;
+      return;
+    }
     products.firstWhere((p) => p['id'] == id)['isActive'] = false;
   }
 
@@ -365,8 +399,18 @@ class DemoApi extends ShopApi {
       }
       recipes.add({
         ...b,
-        'id': recipes.length + 1,
-        'version': old.length + 1,
+        'id':
+            recipes.fold<int>(
+              0,
+              (max, r) => r['id'] > max ? r['id'] as int : max,
+            ) +
+            1,
+        'version':
+            old.fold<int>(
+              0,
+              (max, r) => r['version'] > max ? r['version'] as int : max,
+            ) +
+            1,
         'isActive': true,
       });
       return recipes.last;
@@ -417,7 +461,7 @@ class DemoApi extends ShopApi {
     if (a.first == 'order-pools') {
       if (id == 0) {
         pools.insert(0, {
-          'id': pools.length + 1,
+          'id': nextPoolId++,
           'name': b['name'],
           'products': [
             for (final x in b['products'])

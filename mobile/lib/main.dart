@@ -54,7 +54,7 @@ class _WorkshopState extends State<Workshop> {
       });
   }
 
-  Future<void> logout() async {
+  Future<void> logoutDemo() async {
     final old = api;
     if (!mounted) return;
     setState(() {
@@ -161,7 +161,7 @@ class _WorkshopState extends State<Workshop> {
       home: loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : api != null
-          ? Shell(api!, logout)
+          ? Shell(api!, logoutDemo)
           : Login((value) => setState(() => api = value), expire, note),
     );
   }
@@ -328,6 +328,8 @@ class _LoginState extends State<Login> {
   );
 }
 
+enum _PoolAction { clear, delete }
+
 class Shell extends StatefulWidget {
   final ShopApi api;
   final VoidCallback logout;
@@ -337,12 +339,12 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  int tab = 0, epoch = 0;
+  int tab = 0, epoch = 0, recipesEpoch = 0;
   int? selected;
   List<Json> pools = [];
   Json? pool;
   Object? error;
-  bool loaded = false;
+  bool loaded = false, changingPool = false;
   String? filter;
   late final AppLifecycleListener listener;
   @override
@@ -356,7 +358,9 @@ class _ShellState extends State<Shell> {
     super.initState();
     listener = AppLifecycleListener(
       onResume: () {
-        if (ModalRoute.of(context)?.isCurrent == true && tab != 2) load();
+        if (ModalRoute.of(context)?.isCurrent == true && tab != 2 && tab != 4) {
+          load();
+        }
       },
     );
     load();
@@ -407,7 +411,9 @@ class _ShellState extends State<Shell> {
               ListTile(
                 selected: selected == p['id'],
                 title: Text(p['name']),
-                subtitle: Text('№${p['id']} · ${states[p['status']]}'),
+                subtitle: Text(
+                  "№${p['id']}${p['status'] == 'Draft' ? '' : ' · ${states[p['status']]}'}",
+                ),
                 trailing: selected == p['id'] ? const Icon(Icons.check) : null,
                 onTap: () => Navigator.pop(c, p['id']),
               ),
@@ -418,89 +424,160 @@ class _ShellState extends State<Shell> {
     if (result != null && mounted) await load(result);
   }
 
+  Future<void> changePool(_PoolAction action) async {
+    final chosen = pool;
+    if (chosen == null || changingPool) return;
+    final remove = action == _PoolAction.delete;
+    if (!remove && chosen['status'] == 'Open') {
+      tell(context, 'Сначала закройте сбор, чтобы очистить его данные.');
+      return;
+    }
+    final name = chosen['name'];
+    if (!await ask(
+          context,
+          remove ? 'Удалить сбор навсегда?' : 'Очистить данные сбора?',
+          remove
+              ? '«$name» и все его заказы, корзины, закупки и история будут удалены.'
+              : 'Заказы, корзины, закупки и история сбора «$name» будут удалены. Название и ассортимент сохранятся.',
+          remove ? 'Удалить сбор' : 'Очистить данные',
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() => changingPool = true);
+    try {
+      final path = "order-pools/${chosen['id']}";
+      await widget.api.delete(remove ? path : '$path/data');
+      if (!mounted) return;
+      await load();
+      if (mounted)
+        tell(context, remove ? 'Сбор удалён' : 'Данные сбора удалены');
+    } catch (e) {
+      if (mounted) tell(context, e);
+    } finally {
+      if (mounted) setState(() => changingPool = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = widget.api;
+    final recipesTab = tab == 4;
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        toolbarHeight: 64,
-        title: Row(
-          children: [
-            if (!api.isDemo)
-              const Padding(
-                padding: EdgeInsets.only(right: 8),
-                child: Icon(Icons.storefront_rounded, color: pine),
-              ),
-            if (api.isDemo)
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                margin: const EdgeInsets.only(right: 9),
-                decoration: BoxDecoration(
-                  color: const Color(0xfffae1ce),
-                  borderRadius: BorderRadius.circular(8),
+      appBar: recipesTab
+          ? AppBar(
+              centerTitle: true,
+              toolbarHeight: 64,
+              title: const Text('Рецепты'),
+              actions: [
+                IconButton(
+                  tooltip: 'Обновить',
+                  onPressed: () => setState(() => recipesEpoch++),
+                  icon: const Icon(Icons.refresh_rounded),
                 ),
-                child: const Text(
-                  'ДЕМО',
-                  style: TextStyle(
-                    color: Color(0xff903a1f),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ),
-            Expanded(
-              child: InkWell(
-                onTap: pools.isEmpty ? null : choose,
-                child: SizedBox(
-                  height: 48,
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          pool?['name'] ?? 'Мастерская',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+              ],
+            )
+          : AppBar(
+              titleSpacing: 16,
+              toolbarHeight: 64,
+              title: Row(
+                children: [
+                  if (!api.isDemo)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: Icon(Icons.storefront_rounded, color: pine),
+                    ),
+                  if (api.isDemo)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 4,
+                        horizontal: 8,
+                      ),
+                      margin: const EdgeInsets.only(right: 9),
+                      decoration: BoxDecoration(
+                        color: const Color(0xfffae1ce),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        'ДЕМО',
+                        style: TextStyle(
+                          color: Color(0xff903a1f),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1,
                         ),
                       ),
-                      if (pools.isNotEmpty)
-                        const Icon(Icons.expand_more, size: 19),
+                    ),
+                  Expanded(
+                    child: InkWell(
+                      onTap: pools.isEmpty ? null : choose,
+                      child: SizedBox(
+                        height: 48,
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                pool?['name'] ?? 'Мастерская',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (pools.isNotEmpty)
+                              const Icon(Icons.expand_more, size: 19),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                IconButton(
+                  tooltip: 'Обновить',
+                  onPressed: () => load(),
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+                if (tab == 1 && pool != null)
+                  PopupMenuButton<_PoolAction>(
+                    tooltip: 'Управление сбором',
+                    enabled: !changingPool,
+                    onSelected: changePool,
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: _PoolAction.clear,
+                        child: Text('Очистить данные сбора'),
+                      ),
+                      PopupMenuItem(
+                        value: _PoolAction.delete,
+                        child: Text('Удалить сбор'),
+                      ),
                     ],
                   ),
-                ),
-              ),
+                if (api.isDemo)
+                  IconButton(
+                    tooltip: 'Выйти из деморежима',
+                    onPressed: () async {
+                      if (await ask(
+                            context,
+                            'Выйти из деморежима?',
+                            'Учебные изменения будут сброшены.',
+                            'Выйти',
+                          ) &&
+                          mounted) {
+                        widget.logout();
+                      }
+                    },
+                    icon: const Icon(Icons.logout_rounded, size: 21),
+                  ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Обновить',
-            onPressed: () => load(),
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          IconButton(
-            tooltip: 'Выйти',
-            onPressed: () async {
-              if (await ask(
-                context,
-                'Выйти?',
-                api.isDemo
-                    ? 'Учебные изменения будут сброшены.'
-                    : 'Завершатся все сеансы владельца.',
-                'Выйти',
-              ))
-                widget.logout();
-            },
-            icon: const Icon(Icons.logout_rounded, size: 21),
-          ),
-        ],
-      ),
       body: SafeArea(
-        child: error != null
+        child: recipesTab
+            ? Recipes(api, key: ValueKey(recipesEpoch))
+            : error != null
             ? retry(error, () => load())
             : !loaded
             ? const Center(child: CircularProgressIndicator())
@@ -517,7 +594,7 @@ class _ShellState extends State<Shell> {
                   1 => Orders(api, pool, pools, filter),
                   2 => Calculator(api),
                   3 => Production(api, pool, () => load(), (id) => load(id)),
-                  _ => Recipes(api),
+                  _ => const SizedBox.shrink(),
                 },
               ),
       ),

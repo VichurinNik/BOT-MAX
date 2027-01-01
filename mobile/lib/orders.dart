@@ -57,7 +57,7 @@ class _OrdersState extends State<Orders> {
   }
 
   Future<dynamic> fetch() => widget.api.get(
-    'orders?sort=review&page=$page&size=$size${all || widget.pool == null ? "" : "&poolId=${widget.pool!['id']}"}${status == null ? "" : "&status=$status"}',
+    'orders?includeDrafts=false&sort=review&page=$page&size=$size${all || widget.pool == null ? "" : "&poolId=${widget.pool!['id']}"}${status == null ? "" : "&status=$status"}',
   );
   Future<void> refresh() async {
     if (!mounted) return;
@@ -133,7 +133,6 @@ class _OrdersState extends State<Orders> {
               'Delivered',
               'Rejected',
               'Cancelled',
-              'Draft',
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 12),
@@ -922,7 +921,7 @@ class _FindOrderState extends State<_FindOrder> {
   String query = '';
   late Future<List<Json>> rows = load();
   Future<List<Json>> load() => widget.api.all(
-    'orders?sort=review${widget.poolId == null ? '' : '&poolId=${widget.poolId}'}${widget.status == null ? '' : '&status=${widget.status}'}',
+    'orders?includeDrafts=false&sort=review${widget.poolId == null ? '' : '&poolId=${widget.poolId}'}${widget.status == null ? '' : '&status=${widget.status}'}',
   );
   bool matches(Json o) {
     final digits = query.replaceAll(RegExp(r'[^0-9]'), '');

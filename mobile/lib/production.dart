@@ -83,7 +83,7 @@ class _ProductionState extends State<Production> {
                 onPressed: name.isEmpty || selected.isEmpty
                     ? null
                     : () => Navigator.pop(ctx, true),
-                child: const Text('Создать черновик'),
+                child: const Text('Создать сбор'),
               ),
             ],
           ),
@@ -249,7 +249,9 @@ class _ProductionState extends State<Production> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                Text('Сбор №${pool['id']} · ${states[stage]}'),
+                Text(
+                  "Сбор №${pool['id']}${stage == 'Draft' ? '' : ' · ${states[stage]}'}",
+                ),
                 if (pool['deadline'] != null)
                   Text('Приём до ${when(pool['deadline'])}'),
                 const SizedBox(height: 8),

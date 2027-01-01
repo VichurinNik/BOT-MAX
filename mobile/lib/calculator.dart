@@ -9,7 +9,7 @@ class Calculator extends StatelessWidget {
   final ShopApi api;
   @override
   Widget build(BuildContext context) =>
-      RecipeBrowser(api, 'Расчёт', (product, recipe, _, _) {
+      RecipeBrowser(api, 'Расчёт', (product, recipe) {
         final grams = product['estimatedUnitWeightGrams'] as num?;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

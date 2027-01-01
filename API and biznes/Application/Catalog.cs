@@ -11,7 +11,8 @@ public sealed partial class ShopService
         CancellationToken ct,
         long? customer = null,
         long? pool = null,
-        string? status = null
+        string? status = null,
+        bool includeDrafts = true
     )
         where T : Row
     {
@@ -26,6 +27,8 @@ public sealed partial class ShopService
                 orders = orders.Where(x => x.CustomerId == customer);
             if (pool != null)
                 orders = orders.Where(x => x.PoolId == pool);
+            if (!includeDrafts)
+                orders = orders.Where(x => x.Status != Status.Draft);
             if (status != null)
             {
                 Check(Enum.TryParse<Status>(status, true, out var st) && Enum.IsDefined(st));
@@ -166,7 +169,7 @@ public sealed partial class ShopService
             YieldGrams = Positive(d.YieldGrams),
             Notes = d.Notes,
             Description = d.Description,
-            Version = old.Count + 1,
+            Version = old.Count == 0 ? 1 : old.Max(x => x.Version) + 1,
         };
         var ingredients = await Table<Ingredient>()
             .Where(x => x.IsActive)
@@ -187,6 +190,21 @@ public sealed partial class ShopService
             );
         }
         return RecipeView.From(await Save(r, ct));
+    }
+
+    public async Task DeleteRecipe(long id, CancellationToken ct)
+    {
+        var recipe = await Table<Recipe>().Include(x => x.Items)
+            .SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (recipe is null)
+            return;
+
+        if (await Table<Offer>().AnyAsync(x => x.RecipeId == id, ct))
+            throw new RuleError("Рецепт используется в сборе и нужен для его расчётов.", 409);
+
+        Table<Part>().RemoveRange(recipe.Items);
+        Table<Recipe>().Remove(recipe);
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task<List<RecipeView>> Versions(long id, CancellationToken ct)

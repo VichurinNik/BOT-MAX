@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Shop;
 
 public sealed partial class ShopService
@@ -87,6 +89,90 @@ public sealed partial class ShopService
             ),
             ct
         );
+    }
+
+    // Owner writes and MAX writes use the same transaction and advisory lock in Atomic.
+    public async Task PurgePool(long id, bool removePool, CancellationToken ct)
+    {
+        var pools = Table<Pool>().Where(x => x.Id == id);
+        var stage = await pools.Select(x => (Stage?)x.Status).SingleOrDefaultAsync(ct);
+        if (stage is null)
+            return;
+
+        Check(
+            removePool || stage != Stage.Open,
+            "Сначала закройте сбор, чтобы очистить его данные.",
+            409
+        );
+        var orders = Table<Order>().Where(x => x.PoolId == id);
+        var orderIds = (await orders.Select(x => x.Id).ToListAsync(ct)).ToHashSet();
+        await ClearPoolMessages(id, orderIds, ct);
+
+        var customersWithForms = await Table<Customer>()
+            .Where(x => x.ContactFormJson != null && orders.Any(o => o.CustomerId == x.Id))
+            .ToListAsync(ct);
+        foreach (var customer in customersWithForms)
+            if (CurrentForm(customer) is { } form && orderIds.Contains(form.OrderId))
+                customer.ContactFormJson = null;
+
+        await Table<History>()
+            .Where(x =>
+                (x.Entity == nameof(Pool) && x.EntityId == id)
+                || (x.Entity == nameof(Order) && orderIds.Contains(x.EntityId))
+            )
+            .ExecuteDeleteAsync(ct);
+        await Table<MaxCart>().Where(x => x.PoolId == id).ExecuteDeleteAsync(ct);
+        await Table<Line>().Where(x => orderIds.Contains(x.OrderId)).ExecuteDeleteAsync(ct);
+        await orders.ExecuteDeleteAsync(ct);
+        await Table<Need>().Where(x => x.PoolId == id).ExecuteDeleteAsync(ct);
+        if (removePool)
+        {
+            await Table<Offer>().Where(x => x.PoolId == id).ExecuteDeleteAsync(ct);
+            await pools.ExecuteDeleteAsync(ct);
+        }
+    }
+
+    async Task ClearPoolMessages(long poolId, HashSet<long> orderIds, CancellationToken ct)
+    {
+        static long? Id(JsonElement value, string name) =>
+            value.TryGetProperty(name, out var item)
+            && item.ValueKind == JsonValueKind.Number
+            && item.TryGetInt64(out var id)
+                ? id
+                : null;
+
+        bool Matches(JsonElement value) =>
+            value.ValueKind == JsonValueKind.Object
+            && (Id(value, "poolId") == poolId
+                || Id(value, "orderId") is long orderId && orderIds.Contains(orderId)
+                || Id(value, "editingOrderId") is long editingId && orderIds.Contains(editingId));
+
+        var receiptIds = new List<long>();
+        await foreach (var receipt in Table<Receipt>()
+            .Where(x => !x.Key.StartsWith("contact:"))
+            .Select(x => new { x.Id, x.Result })
+            .AsAsyncEnumerable().WithCancellation(ct))
+        {
+            using var json = JsonDocument.Parse(receipt.Result);
+            if (Matches(json.RootElement))
+                receiptIds.Add(receipt.Id);
+        }
+        await Table<Receipt>().Where(x => receiptIds.Contains(x.Id)).ExecuteDeleteAsync(ct);
+
+        var noticeIds = new List<long>();
+        await foreach (var notice in Table<Notice>()
+            .Where(x => x.Kind.StartsWith("pool.") || x.Kind.StartsWith("order."))
+            .Select(x => new { x.Id, x.Payload })
+            .AsAsyncEnumerable().WithCancellation(ct))
+        {
+            using var json = JsonDocument.Parse(notice.Payload);
+            var payload = json.RootElement;
+            if (Matches(payload)
+                || payload.ValueKind == JsonValueKind.Object
+                    && payload.TryGetProperty("response", out var response) && Matches(response))
+                noticeIds.Add(notice.Id);
+        }
+        await Table<Notice>().Where(x => noticeIds.Contains(x.Id)).ExecuteDeleteAsync(ct);
     }
 
     public async Task<PoolView> Move(long id, Stage next, CancellationToken ct)

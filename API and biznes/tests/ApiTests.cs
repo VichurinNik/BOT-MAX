@@ -202,7 +202,13 @@ public partial class ApiTests
                     .GetProperty("freeFromRub")
                     .GetDecimal()
             );
+            var removable = Id(await Send("recipes", Recipe(7)));
             await Send("recipes", Recipe(7));
+            Assert.Equal(409, (int)(await c.DeleteAsync(api + $"recipes/{firstRecipe}/permanent")).StatusCode);
+            Assert.Equal(204, (int)(await c.DeleteAsync(api + $"recipes/{removable}/permanent")).StatusCode);
+            Assert.Equal(404, (int)(await c.GetAsync(api + $"recipes/{removable}")).StatusCode);
+            Assert.Equal(204, (int)(await c.DeleteAsync(api + $"recipes/{removable}/permanent")).StatusCode);
+            Assert.Equal(4, (await Send("recipes", Recipe(7))).GetProperty("version").GetInt32());
             // Сбор уже открыт. Изменения каталога не должны менять его предложение.
             async Task UpdateCatalog(decimal price, int grams)
             {
@@ -1085,6 +1091,27 @@ public partial class ApiTests
             Assert.Equal(280, exact.GetProperty("finalTotal").GetDecimal());
             await Send(piecePath + "ready", new { });
             await CartCycle(Send, bot, guest, c, patePool, pate, carbon);
+            var otherOrders = await Send($"orders?poolId={patePool}");
+            var beforePurge = await Send($"orders?poolId={pool}");
+            Assert.True(beforePurge.GetProperty("total").GetInt32() > 0);
+            Assert.DoesNotContain(
+                (await Send("orders?includeDrafts=false&size=100")).GetProperty("items").EnumerateArray(),
+                row => row.GetProperty("status").GetString() == "Draft"
+            );
+            var closedPoolPath = api + path.TrimEnd('/');
+            Assert.Equal(204, (int)(await c.DeleteAsync(closedPoolPath + "/data")).StatusCode);
+            Assert.Equal(pool, Id(await Send($"order-pools/{pool}")));
+            Assert.NotEmpty((await Send($"order-pools/{pool}")).GetProperty("products").EnumerateArray());
+            Assert.Equal(0, (await Send($"orders?poolId={pool}")).GetProperty("total").GetInt32());
+            Assert.Empty((await Send(path + "shopping-list")).EnumerateArray());
+            Assert.Equal(204, (int)(await c.DeleteAsync(closedPoolPath)).StatusCode);
+            Assert.Equal(204, (int)(await c.DeleteAsync(closedPoolPath)).StatusCode);
+            Assert.Equal(404, (int)(await c.GetAsync(closedPoolPath)).StatusCode);
+            Assert.Equal(
+                otherOrders.GetProperty("total").GetInt32(),
+                (await Send($"orders?poolId={patePool}")).GetProperty("total").GetInt32()
+            );
+            Assert.Equal(firstRecipe, Id(await Send($"recipes/{firstRecipe}")));
             await Send("auth/refresh", new { refreshToken = auth.GetProperty("refreshToken") });
             Assert.True(issues.Count == 0, string.Join(", ", issues));
             await Send("auth/logout", new { });

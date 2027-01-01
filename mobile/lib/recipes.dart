@@ -2,42 +2,25 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'ui.dart';
 
-typedef _Body =
-    Widget Function(
-      Json product,
-      Json? recipe,
-      List<Json> ingredients,
-      VoidCallback refresh,
-    );
+typedef _Body = Widget Function(Json product, Json? recipe);
 
-/// Одна и та же версия должна быть доступна в редакторе и для пробного расчёта.
+/// Для расчёта используется действующий рецепт товара.
 class RecipeBrowser extends StatefulWidget {
-  const RecipeBrowser(
-    this.api,
-    this.title,
-    this.body, {
-    super.key,
-    this.withIngredients = false,
-  });
+  const RecipeBrowser(this.api, this.title, this.body, {super.key});
   final ShopApi api;
   final String title;
   final _Body body;
-  final bool withIngredients;
   @override
   State<RecipeBrowser> createState() => _RecipeBrowserState();
 }
 
 class _RecipeBrowserState extends State<RecipeBrowser> {
-  int? productId, recipeId;
+  int? productId;
   late Future<List<List<Json>>> catalog = load();
-  Future<List<List<Json>>> load() => Future.wait([
-    widget.api.all('products'),
-    widget.api.all('recipes'),
-    if (widget.withIngredients) widget.api.all('ingredients'),
-  ]);
+  Future<List<List<Json>>> load() =>
+      Future.wait([widget.api.all('products'), widget.api.all('recipes')]);
   Future<void> refresh() async {
     setState(() {
-      recipeId = null;
       catalog = load();
     });
     try {
@@ -68,33 +51,6 @@ class _RecipeBrowserState extends State<RecipeBrowser> {
     onChanged: select,
   );
 
-  Future<void> editProduct([Json? product]) async {
-    final id = await Navigator.push<int>(
-      context,
-      MaterialPageRoute(builder: (_) => _ProductEditor(widget.api, product)),
-    );
-    if (!mounted || id == null) return;
-    productId = id;
-    await refresh();
-  }
-
-  Future<void> archiveProduct(Json product) async {
-    if (!await ask(
-          context,
-          'Убрать товар из каталога?',
-          '«${product['name']}» исчезнет из списка активных товаров. История сохранится.',
-          'В архив',
-        ) ||
-        !mounted)
-      return;
-    try {
-      await widget.api.delete('products/${product['id']}');
-      if (mounted) await refresh();
-    } catch (e) {
-      if (mounted) tell(context, e);
-    }
-  }
-
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: catalog,
@@ -110,7 +66,6 @@ class _RecipeBrowserState extends State<RecipeBrowser> {
           s.data![1].where((r) => r['productId'] == product?['id']).toList()
             ..sort((a, b) => b['version'].compareTo(a['version']));
       final recipe =
-          versions.where((r) => r['id'] == recipeId).firstOrNull ??
           versions.where((r) => r['isActive'] == true).firstOrNull ??
           versions.firstOrNull;
       return RefreshIndicator(
@@ -120,90 +75,6 @@ class _RecipeBrowserState extends State<RecipeBrowser> {
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 100),
           children: [
             heading(widget.title),
-            if (widget.withIngredients) ...[
-              FilledButton.icon(
-                onPressed: () => editProduct(),
-                icon: const Icon(Icons.add),
-                label: const Text('Добавить товар'),
-              ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  if (product != null)
-                    TextButton(
-                      onPressed: () => editProduct(product),
-                      child: const Text('Изменить товар'),
-                    ),
-                  if (product != null)
-                    TextButton(
-                      onPressed: () => archiveProduct(product),
-                      child: const Text('В архив'),
-                    ),
-                  TextButton(
-                    child: const Text('Все рецепты'),
-                    onPressed: () async {
-                      final rows = <(Json, Json?)>[];
-                      for (final p in products) {
-                        final versions =
-                            s.data![1]
-                                .where((r) => r['productId'] == p['id'])
-                                .toList()
-                              ..sort(
-                                (a, b) => b['version'].compareTo(a['version']),
-                              );
-                        if (versions.isEmpty) rows.add((p, null));
-                        for (final r in versions) {
-                          rows.add((p, r));
-                        }
-                      }
-                      final row = await Navigator.push<(Json, Json?)>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (page) => Scaffold(
-                            appBar: AppBar(title: const Text('Все рецепты')),
-                            body: rows.isEmpty
-                                ? const Center(child: Text('Пока нет товаров'))
-                                : ListView.builder(
-                                    itemCount: rows.length,
-                                    itemBuilder: (_, index) {
-                                      final (p, r) = rows[index];
-                                      return ListTile(
-                                        title: Text(p['name']),
-                                        subtitle: Text(
-                                          r == null
-                                              ? 'Создать первый рецепт'
-                                              : "${r['name']} · версия ${r['version']} · ${r['isActive'] == true ? 'действует' : 'неактивна'}",
-                                        ),
-                                        trailing: const Icon(
-                                          Icons.chevron_right,
-                                        ),
-                                        onTap: () =>
-                                            Navigator.pop(page, rows[index]),
-                                      );
-                                    },
-                                  ),
-                          ),
-                        ),
-                      );
-                      if (!context.mounted || row == null) return;
-                      setState(() {
-                        productId = row.$1['id'];
-                        recipeId = row.$2?['id'];
-                      });
-                      final changed = await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              _Editor(widget.api, row.$1, row.$2, s.data![2]),
-                        ),
-                      );
-                      if (mounted && changed == true) await refresh();
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-            ],
             if (product == null)
               const Text('Нет активных товаров.')
             else ...[
@@ -216,52 +87,32 @@ class _RecipeBrowserState extends State<RecipeBrowser> {
                       product,
                       products,
                       (p) => p['name'],
-                      (id) => setState(() {
-                        productId = id;
-                        recipeId = null;
-                      }),
+                      (id) => setState(() => productId = id),
                     ),
-                    const SizedBox(height: 12),
                     if (recipe == null)
-                      const Text('Нет рецепта для этого товара.')
-                    else ...[
-                      selector(
-                        'Рецепт',
-                        recipe,
-                        versions,
-                        (r) =>
-                            'Версия ${r['version']}${r['isActive'] ? ' • действует' : ''} · ${r['name']}',
-                        (id) => setState(() => recipeId = id),
-                      ),
-                      if (recipe['isActive'] != true ||
-                          (recipe['notes'] ?? '').toString().contains(
-                            'Предварительная',
-                          ))
-                        Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Text(
-                            recipe['isActive'] == true ||
-                                    recipe['name'].startsWith('Черновик') ||
-                                    !versions.any((r) => r['isActive'])
-                                ? 'Предварительная раскладка'
-                                : 'Архивная версия',
-                            style: const TextStyle(
-                              color: clay,
-                              fontWeight: FontWeight.w600,
-                            ),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 12),
+                        child: Text('Нет рецепта для этого товара.'),
+                      )
+                    else if (recipe['isActive'] != true ||
+                        (recipe['notes'] ?? '').toString().contains(
+                          'Предварительная',
+                        ))
+                      const Padding(
+                        padding: EdgeInsets.only(top: 10),
+                        child: Text(
+                          'Предварительная раскладка',
+                          style: TextStyle(
+                            color: clay,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                    ],
+                      ),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
-              widget.body(
-                product,
-                recipe,
-                widget.withIngredients ? s.data![2] : [],
-                refresh,
-              ),
+              widget.body(product, recipe),
             ],
           ],
         ),
@@ -409,74 +260,127 @@ class _ProductEditorState extends State<_ProductEditor> {
   );
 }
 
-class Recipes extends StatelessWidget {
+class Recipes extends StatefulWidget {
   const Recipes(this.api, {super.key});
   final ShopApi api;
-  @override
-  Widget build(BuildContext context) => RecipeBrowser(
-    api,
-    'Рецепты',
-    withIngredients: true,
-    (product, recipe, ingredients, refresh) {
-      Future<void> edit(Json? source) async {
-        final changed = await Navigator.push<bool>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => _Editor(api, product, source, ingredients),
-          ),
-        );
-        if (context.mounted && changed == true) refresh();
-      }
 
-      final names = {for (final i in ingredients) i['id']: i['name']};
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (recipe != null) ...[
-            Panel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    recipe['name'],
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
-                  pair('Выход', weight(recipe['yieldGrams'])),
-                  const Divider(),
-                  for (final part in recipe['items'])
-                    pair(
-                      names[part['ingredientId']] ?? '№${part['ingredientId']}',
-                      '${fmt(part['quantity'])} ${unit(part['unit'])}',
-                    ),
-                  for (final key in ['description', 'notes'])
-                    if ((recipe[key] ?? '') != '')
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          recipe[key],
-                          style: const TextStyle(color: muted),
-                        ),
-                      ),
-                ],
+  @override
+  State<Recipes> createState() => _RecipesState();
+}
+
+class _RecipesState extends State<Recipes> {
+  late Future<List<List<Json>>> catalog = load();
+
+  Future<List<List<Json>>> load() => Future.wait([
+    widget.api.all('products'),
+    widget.api.all('recipes'),
+    widget.api.all('ingredients'),
+  ]);
+
+  Future<void> refresh() async {
+    final next = load();
+    setState(() {
+      catalog = next;
+    });
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder показывает ошибку и кнопку повтора.
+    }
+  }
+
+  Future<void> addProduct() async {
+    final id = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(builder: (_) => _ProductEditor(widget.api, null)),
+    );
+    if (mounted && id != null) await refresh();
+  }
+
+  Future<void> openRecipe(
+    Json product,
+    Json? recipe,
+    List<Json> ingredients,
+  ) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _Editor(widget.api, product, recipe, ingredients),
+      ),
+    );
+    if (mounted && changed == true) await refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: catalog,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError) return retry(snapshot.error, refresh);
+      final [products, recipes, ingredients] = snapshot.data!;
+      final activeProducts = products.where((p) => p['isActive'] == true);
+      final versionsByProduct = <int, List<Json>>{};
+      for (final recipe in recipes) {
+        versionsByProduct
+            .putIfAbsent(recipe['productId'], () => [])
+            .add(recipe);
+      }
+      final rows = <(Json, Json?)>[];
+      for (final product in activeProducts) {
+        final versions = versionsByProduct[product['id']];
+        if (versions == null) {
+          rows.add((product, null));
+        } else {
+          versions.sort(
+            (a, b) => (b['version'] as int).compareTo(a['version']),
+          );
+          for (final recipe in versions) {
+            rows.add((product, recipe));
+          }
+        }
+      }
+      return RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 100),
+          itemCount: rows.isEmpty ? 2 : rows.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: FilledButton.icon(
+                  onPressed: addProduct,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Добавить товар'),
+                ),
+              );
+            }
+            if (rows.isEmpty) return const Text('Нет активных товаров.');
+
+            final (product, recipe) = rows[index - 1];
+            final title = recipe?['name'] ?? product['name'];
+            final subtitle = recipe == null
+                ? 'Создать рецепт'
+                : [
+                    if (product['name'] != title) product['name'],
+                    'Версия ${recipe['version']}',
+                    if (recipe['isActive'] == true) 'действует',
+                  ].join(' · ');
+            return Card(
+              child: ListTile(
+                title: Text(title),
+                subtitle: Text(subtitle),
+                trailing: Icon(
+                  recipe == null ? Icons.add : Icons.chevron_right,
+                ),
+                onTap: () => openRecipe(product, recipe, ingredients),
               ),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () => edit(recipe),
-              icon: const Icon(Icons.edit_outlined),
-              label: const Text('Изменить рецепт'),
-            ),
-            const SizedBox(height: 12),
-          ],
-          OutlinedButton.icon(
-            onPressed: () => edit(null),
-            icon: const Icon(Icons.add),
-            label: const Text('Создать рецепт'),
-          ),
-        ],
+            );
+          },
+        ),
       );
     },
   );
@@ -703,6 +607,29 @@ class _EditorState extends State<_Editor> {
     }
   }
 
+  Future<void> deleteRecipe() async {
+    final recipe = widget.recipe!;
+    if (busy ||
+        !await ask(
+          context,
+          'Удалить рецепт навсегда?',
+          '«${recipe['name']}», версия ${recipe['version']}, будет удалена.',
+          'Удалить',
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await widget.api.delete('recipes/${recipe['id']}/permanent');
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      tell(context, e);
+      setState(() => busy = false);
+    }
+  }
+
   Widget amount(Json row, String key, String label) {
     num? parse(String? s) => num.tryParse((s ?? '').replaceAll(',', '.'));
     return TextFormField(
@@ -766,7 +693,17 @@ class _EditorState extends State<_Editor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
-      appBar: AppBar(title: Text(widget.product['name'])),
+      appBar: AppBar(
+        title: Text(widget.product['name']),
+        actions: [
+          if (widget.recipe != null)
+            IconButton(
+              tooltip: 'Удалить рецепт',
+              onPressed: busy ? null : deleteRecipe,
+              icon: const Icon(Icons.delete_outline),
+            ),
+        ],
+      ),
       body: AbsorbPointer(
         absorbing: busy,
         child: Form(
@@ -776,7 +713,9 @@ class _EditorState extends State<_Editor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                heading('Новая версия'),
+                heading(
+                  widget.recipe == null ? 'Новый рецепт' : 'Изменить рецепт',
+                ),
                 const Text(
                   'После сохранения версия станет действующей. В уже открытых сборах останутся прежние рецепты и цены.',
                 ),
@@ -806,6 +745,7 @@ class _EditorState extends State<_Editor> {
                   icon: const Icon(Icons.add),
                   label: const Text('Добавить ингредиент'),
                 ),
+                const SizedBox(height: 16),
                 if (busy) const LinearProgressIndicator(),
                 FilledButton(
                   onPressed: save,
