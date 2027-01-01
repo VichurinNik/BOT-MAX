@@ -169,7 +169,8 @@ public static class DatabaseSetup
             GRANT UPDATE ON "AspNetUsers" TO shop_api;
             GRANT SELECT, INSERT, UPDATE ON "Category", "Customer", "Ingredient", "Product",
                 "Recipe", "Part", "Pool", "Order", "Notice", "Offer", "Line", "Need" TO shop_api;
-            GRANT DELETE ON "Line", "Offer", "Need" TO shop_api;
+            GRANT DELETE ON "Line", "Offer", "Need", "Pool", "Order",
+                "History", "Receipt", "Notice" TO shop_api;
             GRANT SELECT, INSERT, UPDATE, DELETE ON "MaxCart" TO shop_api;
             GRANT SELECT, INSERT ON "Receipt", "History" TO shop_api;
             """;
