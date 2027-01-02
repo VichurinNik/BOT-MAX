@@ -9,18 +9,23 @@ public sealed partial class ShopService
             409
         );
 
-    async Task Capacity(Pool p, Order order, CancellationToken ct)
+    Task Capacity(Pool p, Order order, CancellationToken ct) => Capacity(p, order.Items, ct);
+
+    async Task Capacity(Pool p, IEnumerable<Line> lines, CancellationToken ct, Order? replacing = null)
     {
         var used = (await Plan(p.Id, ct)).ToDictionary(
             x => x.ProductId,
             x => x.EstimatedWeightGrams
         );
-        foreach (var line in order.Items)
+        foreach (var line in lines)
         {
             var offer = p.Products.Single(x => x.Id == line.OfferId);
+            var reserved = replacing?.Status == Status.Confirmed
+                ? replacing.Items.FirstOrDefault(x => x.OfferId == line.OfferId)?.EstimatedWeightGrams ?? 0
+                : 0;
             Check(
                 !(
-                    used.GetValueOrDefault(offer.ProductId) + line.EstimatedWeightGrams
+                    used.GetValueOrDefault(offer.ProductId) - reserved + line.EstimatedWeightGrams
                     > offer.Limit * offer.EstimatedUnitWeightGrams
                 ),
                 "Превышен лимит: " + offer.Name,
@@ -234,11 +239,13 @@ public sealed partial class ShopService
             price is >= 0 and <= 1000000 && decimal.Round(price, 2) == price,
             "Проверьте цену доставки"
         );
-        o.DeliveryCity = Text(input.City, 100);
-        o.DistanceKm = input.DistanceKm;
-        o.QuotedDeliveryFee = input.RatePerKm is decimal rate
+        var fee = input.RatePerKm is decimal rate
             ? decimal.Round(input.DistanceKm!.Value * rate, 2, MidpointRounding.AwayFromZero)
             : input.Fee;
+        Check(fee is null or <= 1000000, "Итоговая стоимость доставки не может превышать 1 000 000 ₽");
+        o.DeliveryCity = Text(input.City, 100);
+        o.DistanceKm = input.DistanceKm;
+        o.QuotedDeliveryFee = fee;
         UpdateFee(o);
         Log(o, "DeliveryUpdated");
         if (o.Status == Status.Ready)
@@ -345,8 +352,8 @@ public sealed partial class ShopService
             case (Status.Draft or Status.Confirmed or Status.PendingReview, Status.Cancelled):
                 if (owner && p.Status is Stage.Closed or Stage.Purchasing)
                     Text(reason);
-                else
-                    Accepting(p);
+                else if (owner)
+                    Check(p.Status == Stage.Open, "Заказ уже в производстве или сбор закрыт", 409);
                 o.CancelledAt = now;
                 if (owner)
                     Notify(

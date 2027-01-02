@@ -152,6 +152,17 @@ public sealed partial class ShopService
                 throw new RuleError("Неизвестное действие");
         }
         var lines = PriceLines(pool, items.Values);
+        if (d.Action is "add" or "set")
+        {
+            var offer = pool.Products.Single(x => x.ProductId == d.ProductId);
+            if (offer.Limit.HasValue)
+            {
+                var replacing = cart.EditingOrderId is long orderId
+                    ? await Editable(orderId, cart, ct)
+                    : null;
+                await Capacity(pool, [lines.Single(x => x.OfferId == offer.Id)], ct, replacing);
+            }
+        }
         // Старые кнопки перестают работать при каждом изменении состава.
         if (d.Action != "checkout")
         {

@@ -9,6 +9,14 @@ type Data = dict[str, Any]
 type Buttons = list[list[tuple[str, str]]]
 type View = tuple[str, Buttons, str | None]
 
+def remaining_pieces(product: Data) -> int | None:
+    remaining = product.get("remainingGrams")
+    grams = product.get("estimatedUnitWeightGrams")
+    if remaining is None or not grams:
+        return None
+    return max(0, int(Decimal(str(remaining)) // Decimal(str(grams))))
+
+
 STATUS = {
     "Draft": "Ожидает подтверждения",
     "PendingReview": "На рассмотрении",
@@ -130,7 +138,7 @@ def product_text(p: Data) -> str:
     if p.get("limit") is not None:
         parts.append(f"Лимит сбора — {p['limit']} шт.")
     if p.get("remainingGrams") is not None and grams:
-        parts.append(f"Осталось {int(p['remainingGrams'] // grams)} шт.")
+        parts.append(f"Осталось {remaining_pieces(p)} шт.")
     return "\n".join(parts)
 
 

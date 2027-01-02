@@ -370,7 +370,11 @@ class Dialog:
             return "Товар больше недоступен.", [BACK], None
         if not p.get("canOrderPieces") or (len(args) > 4 and args[4] != "q"):
             return "Заказы только поштучно. Выберите доступный товар.", [BACK], None
-        qty = int(args[5]) if len(args) > 5 else 1
+        remaining = v.remaining_pieces(p)
+        maximum = min(remaining, 100000) if remaining is not None else 100000
+        if maximum == 0:
+            return "Товар больше недоступен.", [BACK], None
+        qty = min(maximum, int(args[5]) if len(args) > 5 else 1)
         base = f"{pid}:{page}:{product}:{version}:q"
         text = v.product_text(p) + f"\n\nВыбрано — {qty} шт."
         rows: Buttons = []
@@ -379,7 +383,7 @@ class Dialog:
 
             def digit(n: int) -> tuple[str, str]:
                 new = qty * 10 + n
-                if new > 100000:
+                if new > maximum:
                     new = qty
                 return str(n), f"num:{base}:{new}"
 
@@ -392,13 +396,10 @@ class Dialog:
                 ]
             )
         else:
-            rows.append(
-                [
-                    ("−", f"item:{base}:{max(1, qty - 1)}"),
-                    ("Ввод", f"num:{base}:0"),
-                    ("+", f"item:{base}:{qty + 1}"),
-                ]
-            )
+            controls = [("−", f"item:{base}:{max(1, qty - 1)}"), ("Ввод", f"num:{base}:0")]
+            if qty < maximum:
+                controls.append(("+", f"item:{base}:{qty + 1}"))
+            rows.append(controls)
         if qty:
             rows.append([("Добавить в покупки", f"add:{pid}:{version}:{product}:{qty}:0")])
         rows.append([("Назад", f"catalog:{pid}:{page}"), v.HOME])

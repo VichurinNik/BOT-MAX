@@ -1059,6 +1059,27 @@ public partial class ApiTests
                         )
                     ).StatusCode
             );
+            Assert.Equal(
+                422,
+                (int)(await c.PutAsJsonAsync(
+                    api + weightPath + "delivery",
+                    new { city = "Сызрань", distanceKm = 200, ratePerKm = 10000 }
+                )).StatusCode
+            );
+            Assert.Equal(90, (await Send(weightPath.TrimEnd('/'))).GetProperty("deliveryFee").GetDecimal());
+            var disposable = Id(await Send("orders", new
+            {
+                customerId = client,
+                poolId = patePool,
+                items = new[] { new { productId = pate, quantity = 1 } },
+            }));
+            await Send($"orders/{disposable}/confirm", new { });
+            await Sql($"UPDATE {db.SearchPath}.\"Pool\" SET \"Deadline\" = now() - interval '1 minute' WHERE \"Id\" = {patePool}");
+            Assert.Equal(
+                "Cancelled",
+                (await Send($"orders/{disposable}/cancel?reason=Expired", new { })).GetProperty("status").GetString()
+            );
+            await Sql($"UPDATE {db.SearchPath}.\"Pool\" SET \"Deadline\" = NULL WHERE \"Id\" = {patePool}");
             var pieceOrder = await Send(
                 "orders",
                 new

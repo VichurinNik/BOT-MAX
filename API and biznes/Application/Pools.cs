@@ -57,7 +57,10 @@ public sealed partial class ShopService
             );
             o.RecipeId = recipes.GetValueOrDefault(p.Id)?.Id;
             if (opening)
+            {
                 Check(o.RecipeId != null, "Нет рецепта для " + p.Name);
+                Check(o.EstimatedUnitWeightGrams.HasValue, "Укажите вес штуки для заказа в MAX: " + p.Name);
+            }
         }
         if (opening)
         {
