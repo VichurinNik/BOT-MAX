@@ -108,6 +108,11 @@ void main() {
     expect(api.products.single['estimatedUnitWeightGrams'], 480);
     expect(api.recipes, isEmpty);
     expect(find.text('Создать рецепт'), findsOneWidget);
+    await click(t, find.byTooltip('Действия с товаром'));
+    await click(t, find.text('Удалить товар'));
+    await click(t, find.widgetWithText(FilledButton, 'Удалить товар'));
+    expect(api.products.single['isActive'], isFalse);
+    expect(find.text('Моя колбаса'), findsNothing);
   });
 
   test('opening a draft snapshots the current active recipe', () async {

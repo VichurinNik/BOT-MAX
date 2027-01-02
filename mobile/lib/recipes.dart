@@ -297,6 +297,24 @@ class _RecipesState extends State<Recipes> {
     if (mounted && id != null) await refresh();
   }
 
+  Future<void> removeProduct(Json product) async {
+    if (!await ask(
+          context,
+          'Удалить товар из каталога?',
+          '«${product['name']}» исчезнет из каталога и новых сборов. История заказов сохранится.',
+          'Удалить товар',
+        ) ||
+        !mounted) {
+      return;
+    }
+    try {
+      await widget.api.delete('products/${product['id']}');
+      if (mounted) await refresh();
+    } catch (e) {
+      if (mounted) tell(context, e);
+    }
+  }
+
   Future<void> openRecipe(
     Json product,
     Json? recipe,
@@ -373,9 +391,18 @@ class _RecipesState extends State<Recipes> {
               child: ListTile(
                 title: Text(title),
                 subtitle: Text(subtitle),
-                trailing: Icon(
-                  recipe == null ? Icons.add : Icons.chevron_right,
-                ),
+                trailing: index == 1 || rows[index - 2].$1 != product
+                    ? PopupMenuButton<String>(
+                        tooltip: 'Действия с товаром',
+                        onSelected: (_) => removeProduct(product),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Удалить товар'),
+                          ),
+                        ],
+                      )
+                    : const Icon(Icons.chevron_right),
                 onTap: () => openRecipe(product, recipe, ingredients),
               ),
             );
