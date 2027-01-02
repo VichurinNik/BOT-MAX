@@ -216,6 +216,11 @@ public static partial class Routes
         pools.MapPost("/copy", (long id, ShopService s, CancellationToken ct) =>
             s.CopyPool(id, ct)
         );
+        pools.MapPost("/close-and-start", async (long id, ShopService s, CancellationToken ct) =>
+        {
+            await s.Move(id, Stage.Closed, ct);
+            return await s.Move(id, Stage.InProduction, ct);
+        });
         pools.MapGet("/shopping-list", (long id, ShopService s, CancellationToken ct) =>
             s.Shopping(id, ct)
         );

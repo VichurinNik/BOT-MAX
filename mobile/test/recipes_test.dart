@@ -193,6 +193,8 @@ void main() {
     final api = DemoApi();
     api.pools.first['status'] = 'Closed';
     await page(t, Production(api, api.pools.first, () {}, (_) {}));
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await click(t, find.text('Сырьё'));
     await click(t, find.byType(CheckboxListTile).first);
     expect(find.textContaining('Куплено'), findsOneWidget);
     final needs = await api.get('order-pools/1/shopping-list') as List;

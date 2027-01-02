@@ -504,9 +504,13 @@ class DemoApi extends ShopApi {
           offers[i]['recipeId'] = snapshot[i];
         }
       }
-      if (a.last == 'close' && set.any((o) => o['status'] == 'PendingReview'))
+      final closing = ['close', 'close-and-start'].contains(a.last);
+      if (closing && set.any((o) => o['status'] == 'PendingReview'))
         throw 'Сначала разберите заявки';
-      if (a.last == 'start-production') {
+      if (a.last == 'close-and-start' && pool['status'] != 'Open') {
+        throw const ApiError('Закрыть можно только открытый сбор');
+      }
+      if (a.last == 'start-production' || a.last == 'close-and-start') {
         for (final o in set.where((x) => x['status'] == 'Confirmed')) {
           o['status'] = 'InProduction';
         }
@@ -518,6 +522,7 @@ class DemoApi extends ShopApi {
       pool['status'] = {
         'open': 'Open',
         'close': 'Closed',
+        'close-and-start': 'InProduction',
         'purchasing': 'Purchasing',
         'start-production': 'InProduction',
         'ready': 'Ready',

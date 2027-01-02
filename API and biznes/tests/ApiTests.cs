@@ -874,8 +874,7 @@ public partial class ApiTests
             var combined = await Send($"order-pools/{joint}/shopping-list");
             Assert.Single(combined.EnumerateArray());
             Assert.Equal(500, combined[0].GetProperty("quantity").GetDecimal());
-            await Send($"order-pools/{joint}/close", new { });
-            await Send($"order-pools/{joint}/start-production", new { });
+            Assert.Equal("InProduction", (await Send($"order-pools/{joint}/close-and-start", new { })).GetProperty("status").GetString());
             var rows = (await Send($"orders/{mixed}")).GetProperty("items");
             var partial = await Send(
                 $"orders/{mixed}/weigh",

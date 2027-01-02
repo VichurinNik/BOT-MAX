@@ -662,10 +662,10 @@ class _EditorState extends State<_Editor> {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Убрать ингредиент',
+                TextButton.icon(
                   onPressed: () => setState(() => parts.remove(p)),
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Удалить'),
                 ),
               ],
             ),

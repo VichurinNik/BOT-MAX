@@ -151,7 +151,7 @@ class _ProductionState extends State<Production> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          section('План производства'),
+          section('Заказанные позиции'),
           Panel(
             child: Column(
               children: [
@@ -163,64 +163,74 @@ class _ProductionState extends State<Production> {
                       if (p['quantity'] > 0) '${fmt(p['quantity'])} шт.',
                       if ((p['weightGrams'] ?? 0) > 0)
                         'на вес ${weight(p['weightGrams'])}',
-                      'всего ${weight(p['estimatedWeightGrams'])}',
                     ].join(' · '),
                   ),
               ],
             ),
           ),
-          section('Сырьё'),
-          if (shopping && needs.isNotEmpty) ...[
-            Text(
-              'Закуплено позиций: ${needs.where((n) => n['purchased'] == true).length} из ${needs.length}',
-              style: const TextStyle(color: leaf, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value:
-                  needs.where((n) => n['purchased'] == true).length /
-                  needs.length,
-              minHeight: 8,
-              borderRadius: BorderRadius.circular(6),
-              color: leaf,
-              backgroundColor: rule,
-            ),
-            const SizedBox(height: 10),
-          ],
-          Text(
-            stage == 'Open'
-                ? 'Предварительно по принятым заказам. При закрытии список сохранится.'
-                : shopping
-                ? 'Отметьте купленное до начала производства.'
-                : 'Сохранённый список закупок.',
-            style: const TextStyle(color: muted),
-          ),
-          const SizedBox(height: 10),
-          Panel(
-            child: Column(
-              children: [
-                if (needs.isEmpty) const Text('Список закупок пуст.'),
-                for (final n in needs)
-                  if (shopping)
-                    Material(
-                      type: MaterialType.transparency,
-                      child: CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: n['purchased'] == true,
-                        title: Text(n['name']),
-                        subtitle: Text(
+          const SizedBox(height: 12),
+          ExpansionTile(
+            title: const Text('Сырьё'),
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            children: [
+              if (shopping && needs.isNotEmpty) ...[
+                Text(
+                  'Закуплено позиций: ${needs.where((n) => n['purchased'] == true).length} из ${needs.length}',
+                  style: const TextStyle(
+                    color: leaf,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                LinearProgressIndicator(
+                  value:
+                      needs.where((n) => n['purchased'] == true).length /
+                      needs.length,
+                  minHeight: 8,
+                  borderRadius: BorderRadius.circular(6),
+                  color: leaf,
+                  backgroundColor: rule,
+                ),
+                const SizedBox(height: 10),
+              ],
+              Text(
+                stage == 'Open'
+                    ? 'Предварительно по принятым заказам. При закрытии список сохранится.'
+                    : shopping
+                    ? 'Отметьте купленное до начала производства.'
+                    : 'Сохранённый список закупок.',
+                style: const TextStyle(color: muted),
+              ),
+              const SizedBox(height: 10),
+              Panel(
+                child: Column(
+                  children: [
+                    if (needs.isEmpty) const Text('Список закупок пуст.'),
+                    for (final n in needs)
+                      if (shopping)
+                        Material(
+                          type: MaterialType.transparency,
+                          child: CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: n['purchased'] == true,
+                            title: Text(n['name']),
+                            subtitle: Text(
+                              '${fmt(n['quantity'])} ${unit(n['unit'])}${n['purchased'] == true ? ' · Куплено' : ''}',
+                            ),
+                            onChanged: busy
+                                ? null
+                                : (v) => purchase(n, v == true),
+                          ),
+                        )
+                      else
+                        pair(
+                          n['name'],
                           '${fmt(n['quantity'])} ${unit(n['unit'])}${n['purchased'] == true ? ' · Куплено' : ''}',
                         ),
-                        onChanged: busy ? null : (v) => purchase(n, v == true),
-                      ),
-                    )
-                  else
-                    pair(
-                      n['name'],
-                      '${fmt(n['quantity'])} ${unit(n['unit'])}${n['purchased'] == true ? ' · Куплено' : ''}',
-                    ),
-              ],
-            ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       );
@@ -272,8 +282,8 @@ class _ProductionState extends State<Production> {
                 if (stage == 'Open')
                   advance(
                     'Закрыть сбор',
-                    'close',
-                    'Черновики заказов будут отменены, корзины покупателей очищены. Изменять состав станет нельзя. Заявки нужно рассмотреть до закрытия.',
+                    'close-and-start',
+                    'Приём заказов закончится, корзины покупателей очистятся. Принятые заказы сразу перейдут в производство.',
                   ),
                 if (stage == 'Closed')
                   advance(

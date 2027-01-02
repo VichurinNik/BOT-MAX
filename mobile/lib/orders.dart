@@ -37,6 +37,7 @@ class _OrdersState extends State<Orders> {
   int page = 1;
   static const size = 15;
   Timer? poll;
+  final markingReady = <int>{};
   late Future<dynamic> data;
   @override
   void initState() {
@@ -80,6 +81,34 @@ class _OrdersState extends State<Orders> {
       builder: (context) => _FindOrder(widget.api, poolId, status),
     );
     if (mounted && selected != null) await open(selected);
+  }
+
+  Future<void> markReady(Json order) async {
+    final id = order['id'] as int;
+    if (markingReady.contains(id)) return;
+    if (order['finalTotal'] == null || order['amountDue'] == null) {
+      await open(order);
+      return;
+    }
+    if (!await ask(
+          context,
+          'Заказ готов?',
+          'Покупатель получит сообщение о готовности.',
+          'Готов',
+        ) ||
+        !mounted ||
+        markingReady.contains(id)) {
+      return;
+    }
+    setState(() => markingReady.add(id));
+    try {
+      await widget.api.post('orders/$id/ready');
+      if (mounted) await refresh();
+    } catch (e) {
+      if (mounted) tell(context, e);
+    } finally {
+      if (mounted) setState(() => markingReady.remove(id));
+    }
   }
 
   Future<void> open(Json o) async {
@@ -272,6 +301,17 @@ class _OrdersState extends State<Orders> {
                                   const Icon(Icons.chevron_right, size: 20),
                                 ],
                               ),
+                              if (o['status'] == 'InProduction')
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton.icon(
+                                    onPressed: markingReady.contains(o['id'])
+                                        ? null
+                                        : () => markReady(o),
+                                    icon: const Icon(Icons.check),
+                                    label: const Text('Отметить готовым'),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
