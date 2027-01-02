@@ -440,7 +440,7 @@ public record OrderView(
             x.DeliveryCity,
             x.DistanceKm,
             x.QuotedDeliveryFee,
-            x.DeliveryFee,
+            x.DeliveryFee ?? 0m,
             x.AmountDue,
             x.Notes,
             x.DeliveryAddress,

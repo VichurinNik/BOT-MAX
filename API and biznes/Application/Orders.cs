@@ -210,18 +210,7 @@ public sealed partial class ShopService
         return lines;
     }
 
-    void UpdateFee(Order o)
-    {
-        o.DeliveryFee =
-            string.Equals(
-                o.DeliveryCity,
-                settings.Delivery.City,
-                StringComparison.OrdinalIgnoreCase
-            )
-            && (o.FinalTotal ?? o.EstimatedTotal) >= settings.Delivery.FreeFromRub
-                ? 0m
-                : o.QuotedDeliveryFee;
-    }
+    static void UpdateFee(Order o) => o.DeliveryFee = o.QuotedDeliveryFee ?? 0m;
 
     public async Task<OrderView> SetDelivery(long id, DeliveryInput input, CancellationToken ct)
     {
@@ -371,7 +360,7 @@ public sealed partial class ShopService
                 await ReadyNotice(o, ct);
                 break;
             case (Status.Ready, Status.Delivered):
-                Check(p.Status == Stage.Ready, "Сначала отметьте готовность сбора", 409);
+                Check(p.Status is Stage.InProduction or Stage.Ready, "Сбор ещё не в производстве", 409);
                 o.DeliveredAt = now;
                 if (settings.NotifyDelivered)
                     Notify(

@@ -75,7 +75,7 @@ def timing(info: Data, tz: ZoneInfo) -> list[str]:
         parts.append("Выдача " + date(info["deliveryDate"], tz))
     if delivery := info.get("delivery"):
         parts.append(
-            f"{delivery['city']} · бесплатная доставка от {money(delivery['freeFromRub'])}. В остальных случаях цена зависит от расстояния."
+            f"{delivery['city']} · доставка по умолчанию 0 ₽. Стоимость может уточнить продавец."
         )
     return parts
 

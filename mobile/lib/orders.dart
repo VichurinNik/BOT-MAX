@@ -651,7 +651,7 @@ class _OrderDetailsState extends State<OrderDetails> {
       ['Город', 'Стоимость, ₽'],
       [
         order['deliveryCity'] ?? 'Сызрань',
-        order['quotedDeliveryFee']?.toString() ?? '',
+        order['quotedDeliveryFee']?.toString() ?? '0',
       ],
       numbersFrom: 1,
       zero: true,
@@ -871,10 +871,6 @@ class _OrderDetailsState extends State<OrderDetails> {
                               label: const Text('Указать доставку'),
                             ),
                           if (st == 'InProduction') ...[
-                            if (o['deliveryFee'] == null)
-                              const Text(
-                                'Для готовности укажите доставку. Если бесплатно, введите 0 ₽.',
-                              ),
                             OutlinedButton(
                               onPressed: () => weigh(p, lines),
                               child: const Text('Ввести фактический вес'),
@@ -896,23 +892,21 @@ class _OrderDetailsState extends State<OrderDetails> {
                               child: const Text('Отметить готовым'),
                             ),
                           ],
-                          if (st == 'Ready')
-                            p['status'] == 'Ready'
-                                ? FilledButton(
-                                    onPressed: () async {
-                                      if (await ask(
-                                        c,
-                                        'Заказ передан?',
-                                        'Убедитесь, что покупатель получил заказ.',
-                                        'Выдан',
-                                      ))
-                                        await action('deliver');
-                                    },
-                                    child: const Text('Отметить выданным'),
-                                  )
-                                : const Text(
-                                    'Сначала отметьте готовность всей партии.',
-                                  ),
+                          if (st == 'Ready' &&
+                              ['InProduction', 'Ready'].contains(p['status']))
+                            FilledButton(
+                              onPressed: () async {
+                                if (await ask(
+                                  c,
+                                  'Заказ передан?',
+                                  'Убедитесь, что покупатель получил заказ.',
+                                  'Выдан',
+                                )) {
+                                  await action('deliver');
+                                }
+                              },
+                              child: const Text('Отметить выданным'),
+                            ),
                           if (st == 'Confirmed')
                             TextButton(
                               onPressed: () async {

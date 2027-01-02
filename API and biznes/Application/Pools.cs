@@ -263,7 +263,7 @@ public sealed partial class ShopService
                 }
                 break;
             case Stage.Ready:
-                Check(orders.All(x => x.Status == Status.Ready), "Не все заказы готовы", 409);
+                Check(orders.All(x => x.Status is Status.Ready or Status.Delivered), "Не все заказы готовы", 409);
                 break;
             case Stage.Completed:
                 Check(

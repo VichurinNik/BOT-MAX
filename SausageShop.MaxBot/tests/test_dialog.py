@@ -144,7 +144,7 @@ async def test_card_add_checkout(app):
     assert card.kwargs["image_url"] == PRODUCT["imageUrl"]
     await dialog.handle(event(payload=key(card, "+")))
     card = mx.edit.await_args
-    await dialog.handle(event(payload=key(card, "В корзину")))
+    await dialog.handle(event(payload=key(card, "Добавить в покупки")))
     assert api.request.await_args.args[2]["quantity"] == 2
     assert api.request.await_args.args[2]["version"] == 2
     await dialog.handle(event(payload=key(mx.edit.await_args, "Оформить заказ")))
@@ -224,7 +224,7 @@ async def test_pieces_via_keypad_and_edit_fallback(app):
     await dialog.handle(event() | {"eventType": "bot_started", "payload": "catalog"})
     assert "1 шт. ≈ 600 г" in mx.send.await_args.args[1] and "384 ₽" in mx.send.await_args.args[1]
     mx.edit.side_effect = ApiError(404)
-    for label in ["Ветчина", "Ввод", "4", "В корзину"]:
+    for label in ["Ветчина", "Ввод", "4", "Добавить в покупки"]:
         await dialog.handle(event(payload=key(mx.send.await_args, label)))
     assert api.request.await_args.args[2]["weightGrams"] == 0
     assert api.request.await_args.args[2]["quantity"] == 4

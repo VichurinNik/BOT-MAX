@@ -114,7 +114,7 @@ public sealed class Order : Row
     public decimal? AmountDue =>
         Status is Status.Cancelled or Status.Rejected
             ? null
-            : (FinalTotal ?? EstimatedTotal) + DeliveryFee;
+            : (FinalTotal ?? EstimatedTotal) + (DeliveryFee ?? 0m);
     public string? Notes { get; set; }
     public string? DeliveryAddress { get; set; }
     public string? RecipientFirstName { get; set; }

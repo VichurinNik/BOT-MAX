@@ -17,14 +17,14 @@ from .views import Buttons, Data, View
 PAGE = 6
 STALE = "Кнопка устарела или предназначена другому покупателю. Откройте /menu."
 HELP = (
-    "Выберите товар в каталоге, укажите количество и добавьте в корзину. "
+    "Выберите товар в каталоге, укажите количество и нажмите «Добавить в покупки». "
     "Нажмите «Оформить заказ» и проверьте его перед подтверждением. "
     "Укажите получателя, телефон и адрес в личном чате. Продолжить ввод можно через /delivery. "
     "Организатор рассмотрит заявку. Решение придёт в личный чат. Оплата при получении.\n\n"
     + v.EXAMPLE
     + "\n\nИзменение и отмена — в разделе «Мои заказы» до окончания приёма заказов."
 )
-BACK = [("Каталог", "catalog"), v.HOME]
+BACK = [("Продолжить покупки", "catalog"), v.HOME]
 
 
 def pager(prefix: str, page: int, count: int) -> Buttons:
@@ -400,7 +400,7 @@ class Dialog:
                 ]
             )
         if qty:
-            rows.append([("В корзину", f"add:{pid}:{version}:{product}:{qty}:0")])
+            rows.append([("Добавить в покупки", f"add:{pid}:{version}:{product}:{qty}:0")])
         rows.append([("Назад", f"catalog:{pid}:{page}"), v.HOME])
         return text, rows, p.get("imageUrl") if len(args) == 4 else None
 

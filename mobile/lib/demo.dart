@@ -451,10 +451,10 @@ class DemoApi extends ShopApi {
       }
       if (a.last == 'deliver') o['deliveredAt'] = stamp();
       final total = o['finalTotal'] ?? o['estimatedTotal'];
-      o['deliveryFee'] = o['deliveryCity'] == 'Сызрань' && total >= 1000
-          ? 0
-          : o['quotedDeliveryFee'];
-      if (o['deliveryFee'] != null) o['amountDue'] = total + o['deliveryFee'];
+      o['deliveryFee'] = o['quotedDeliveryFee'] ?? 0;
+      o['amountDue'] = ['Cancelled', 'Rejected'].contains(o['status'])
+          ? null
+          : total + o['deliveryFee'];
       o['updatedAt'] = stamp();
       return o;
     }

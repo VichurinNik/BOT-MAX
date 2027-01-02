@@ -470,8 +470,8 @@ public partial class ApiTests
             (
                 await c.PutAsJsonAsync(api + order + "delivery", new { city = "Сызрань", fee = 75 })
             ).EnsureSuccessStatusCode();
-            await Send(path + "ready", new { });
             await Send(order + "deliver", new { });
+            await Send(path + "ready", new { });
             await Send(path + "complete", new { });
             await UpdateCatalog(500, 250);
             Assert.Equal(
@@ -1004,7 +1004,11 @@ public partial class ApiTests
             var weightPath = $"orders/{weightPreview.GetProperty("orderId").GetInt64()}/";
             var weightedOrder = await Send(weightPath.TrimEnd('/'));
             await Send(weightPath + "review", Approve(weightedOrder));
-            Assert.Equal(JsonValueKind.Null, weightedOrder.GetProperty("amountDue").ValueKind);
+            Assert.Equal(0, weightedOrder.GetProperty("deliveryFee").GetDecimal());
+            Assert.Equal(
+                weightedOrder.GetProperty("estimatedTotal").GetDecimal(),
+                weightedOrder.GetProperty("amountDue").GetDecimal()
+            );
             var weightLine = Id(
                 weightedOrder
                     .GetProperty("items")
@@ -1026,7 +1030,7 @@ public partial class ApiTests
                     .GetDecimal()
             );
             Assert.Equal(
-                1285,
+                1375,
                 (
                     await Delivery(
                         new
