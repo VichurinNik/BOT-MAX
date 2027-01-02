@@ -164,7 +164,13 @@ void main() {
     final original = api.recipes.first.toString();
     await page(t, Recipes(api));
     await click(t, find.widgetWithText(ListTile, 'Сервелат'));
-    await t.enterText(find.widgetWithText(TextFormField, 'Выход, г'), '502,5');
+    final outputField = find.widgetWithText(
+      TextFormField,
+      'Выход готового продукта, кг',
+    );
+    expect(t.widget<TextFormField>(outputField).initialValue, '0,5');
+    await t.ensureVisible(outputField);
+    await t.enterText(outputField, '0,5025');
     await t.pumpAndSettle();
     await click(t, find.text('Сохранить новую версию'));
     expect(api.recipes.last['version'], 2);

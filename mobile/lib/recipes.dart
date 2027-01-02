@@ -657,10 +657,19 @@ class _EditorState extends State<_Editor> {
     }
   }
 
-  Widget amount(Json row, String key, String label) {
-    num? parse(String? s) => num.tryParse((s ?? '').replaceAll(',', '.'));
+  Widget amount(Json row, String key, String label, {int factor = 1}) {
+    num? parse(String? s) {
+      final value = num.tryParse((s ?? '').replaceAll(',', '.'));
+      if (value == null || !value.isFinite) return null;
+      return factor == 1
+          ? value
+          : num.parse((value * factor).toStringAsFixed(6));
+    }
+
+    final stored = row[key] as num?;
+    final displayed = stored == null || factor == 1 ? stored : stored / factor;
     return TextFormField(
-      initialValue: (row[key] ?? '').toString().replaceAll('.', ','),
+      initialValue: (displayed ?? '').toString().replaceAll('.', ','),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(labelText: label),
       validator: (s) {
@@ -757,20 +766,25 @@ class _EditorState extends State<_Editor> {
                   onChanged: (v) => draft['name'] = v.trim(),
                 ),
                 const SizedBox(height: 12),
-                amount(draft, 'yieldGrams', 'Выход, г'),
-                const SizedBox(height: 12),
                 TextFormField(
                   decoration: const InputDecoration(labelText: 'Примечание'),
                   initialValue: draft['notes'],
                   maxLines: null,
                   onChanged: (v) => draft['notes'] = v,
                 ),
-                section('Ингредиенты'),
+                section('Сырьё на одну закладку'),
                 ...parts.map(item),
                 OutlinedButton.icon(
                   onPressed: add,
                   icon: const Icon(Icons.add),
                   label: const Text('Добавить ингредиент'),
+                ),
+                const SizedBox(height: 16),
+                amount(
+                  draft,
+                  'yieldGrams',
+                  'Выход готового продукта, кг',
+                  factor: 1000,
                 ),
                 const SizedBox(height: 16),
                 if (busy) const LinearProgressIndicator(),
